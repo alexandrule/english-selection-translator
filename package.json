@@ -1,0 +1,14 @@
+{
+  "name": "english-selection-translator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "extension:id": "node tools/extension-id.js",
+    "smoke:native": "node tools/native-smoke.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

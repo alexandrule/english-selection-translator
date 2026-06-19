@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "English to Romanian Selection Translator",
+  "short_name": "RO Translator",
+  "version": "0.1.0",
+  "description": "Translate selected English text to Romanian with a local native bridge.",
+  "permissions": [
+    "contextMenus",
+    "nativeMessaging",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "service_worker.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content_logic.js",
+        "content_ui.js",
+        "content_script.js"
+      ],
+      "css": [
+        "content_styles.css"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "options_page": "options.html",
+  "action": {
+    "default_title": "Selection Translator"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAy+iWzNN3xq5rfBlpMIcKgcI4/hpxZ83iZxqrUodfbd16L+7npquAxt+aVKhJP40OnmBARFuSbgbjN2UAjw1zMTr6RGz3mw0DB4EEMwRHprIl2A8QT9B+THQjubAA/Jn+G7RcJ55wEnZlik1dN5RbvRF7w73vEiWRb4e91QVfXd1lzcAPAwRCuk3dDqv/7NjfO12pNcT6Fa9XzGpeQ/9c3sC75s6ccYiMlQnNXnQaVejc21gr1Sbe6M3OHPyx99lpNhXCs9YFaPv2mQEzMGKQQe/YptlybgSeJAkMXbOMQitRGjdsYn/fN1+UYCs6ZBITu7kVk/32z2X/7GM/b7G3KwIDAQAB"
+}
