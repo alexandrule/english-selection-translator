@@ -17,10 +17,16 @@ export function buildNativeHostManifest({ extensionId, launcherPath }) {
   };
 }
 
-export function buildLauncherScript({ nodePath, hostPath, codexPath, claudePath }) {
+export function buildLauncherScript({
+  nodePath,
+  hostPath,
+  codexPath,
+  claudePath,
+  pathPrefix = defaultCliPath()
+}) {
   const lines = [
     "#!/bin/sh",
-    `export PATH=${shellQuote(defaultCliPath())}:$${"{PATH:-}"}`
+    `export PATH=${shellQuote(pathPrefix)}:$${"{PATH:-}"}`
   ];
 
   if (codexPath) {
