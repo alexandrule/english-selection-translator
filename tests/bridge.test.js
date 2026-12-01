@@ -153,11 +153,11 @@ test("rejects effort levels the provider does not support", async () => {
     { id: "e1", action: "translate", provider: "claude", text: "Hello", effort: "minimal" },
     { providers }
   );
-  const codexMax = await handleNativeRequest(
-    { id: "e2", action: "translate", provider: "codex", text: "Hello", effort: "max" },
+  const codexUnknown = await handleNativeRequest(
+    { id: "e2", action: "translate", provider: "codex", text: "Hello", effort: "turbo" },
     { providers }
   );
 
   assert.equal(claudeMinimal.errorCode, "INVALID_EFFORT");
-  assert.equal(codexMax.errorCode, "INVALID_EFFORT");
+  assert.equal(codexUnknown.errorCode, "INVALID_EFFORT");
 });

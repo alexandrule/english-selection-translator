@@ -6,12 +6,12 @@ export const DEFAULT_SETTINGS = {
   claudeModel: "haiku",
   claudeEffort: "low",
   codexModel: "",
-  codexEffort: "minimal"
+  codexEffort: "low"
 };
 
 export const EFFORT_OPTIONS = {
   claude: ["low", "medium", "high", "xhigh", "max"],
-  codex: ["minimal", "low", "medium", "high", "xhigh"]
+  codex: ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
 };
 
 export const MODEL_SUGGESTIONS = {

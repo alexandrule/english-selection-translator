@@ -19,7 +19,7 @@ Benchmark translation speed through the registered native host (run on the Mac w
 ```bash
 npm run bench -- claude                       # CLI default model vs. haiku:low
 npm run bench -- claude haiku:low sonnet:low  # specific model:effort pairs
-npm run bench -- codex default:default default:minimal
+npm run bench -- codex default:default default:low
 RUNS=5 npm run bench -- claude                # runs per setting (default 3)
 STREAM=0 npm run bench -- claude              # one-shot requests instead of streaming
 ```
@@ -31,7 +31,7 @@ The benchmark reports time to first text and time to the finished translation.
 The options page sets the model and effort per provider. Smaller models and lower effort are faster; leave a field empty to use the CLI's own default.
 
 - Claude Code defaults to `haiku` with `low` effort and a short translator system prompt instead of Claude Code's default agent prompt.
-- Codex defaults to your configured Codex model with `minimal` reasoning effort.
+- Codex defaults to your configured Codex model with `low` reasoning effort. Newer Codex models reject `minimal` (use `none` or `low`); keep `minimal` only for older models that accept it.
 
 Translations stream into the popup as they are generated. The extension opens a `connectNative` port, the host reads Claude's `stream-json` output (or Codex's `--json` events) and sends partial text, and closing the popup closes the port and stops the CLI. Codex usually reports only the finished message, so with Codex the text appears all at once. If streaming fails before any text arrives, the extension falls back to a one-shot request.
 

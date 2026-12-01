@@ -228,6 +228,10 @@ export function createClaudeStreamParser() {
       return null;
     },
 
+    error() {
+      return error;
+    },
+
     result() {
       if (error) {
         return { ok: false, errorCode: "PROVIDER_ERROR", message: error };
@@ -291,6 +295,10 @@ export function createCodexStreamParser() {
       return null;
     },
 
+    error() {
+      return error;
+    },
+
     result() {
       const translation = (finalText ?? text).trim();
       if (!translation && error) {
@@ -333,6 +341,12 @@ async function runStreamingCommand({
   lines.flush();
 
   if (!result?.ok) {
+    // The CLI's stderr can hold unrelated noise (for example MCP servers that
+    // failed to connect), so prefer the error the provider reported on stdout.
+    const providerError = result?.errorCode === "PROVIDER_EXIT" ? parser.error?.() : null;
+    if (providerError) {
+      return { ok: false, errorCode: "PROVIDER_ERROR", message: providerError };
+    }
     return normalizeProviderResult(result);
   }
   return parser.result();

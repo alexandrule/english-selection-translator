@@ -166,6 +166,36 @@ test("streaming returns the CLI failure when the process fails", async () => {
   assert.deepEqual(result, { ok: false, errorCode: "PROVIDER_EXIT", message: "boom" });
 });
 
+test("streaming reports the provider's own error instead of unrelated stderr when the process fails", async () => {
+  const { runner } = streamingRunner(
+    [
+      `${JSON.stringify({ type: "turn.started" })}\n`,
+      `${JSON.stringify({ type: "turn.failed", error: { message: "Unsupported value: 'minimal'" } })}\n`
+    ],
+    {
+      ok: false,
+      errorCode: "PROVIDER_EXIT",
+      message: "ERROR rmcp::transport::worker: worker quit with fatal"
+    }
+  );
+  const result = await createCodexProvider({ runner }).translateStream({ text: "Hi" });
+  assert.deepEqual(result, {
+    ok: false,
+    errorCode: "PROVIDER_ERROR",
+    message: "Unsupported value: 'minimal'"
+  });
+});
+
+test("default Codex effort is accepted by current Codex models and by the bridge", async () => {
+  const { DEFAULT_SETTINGS, EFFORT_OPTIONS } = await import("../extension/settings.js");
+  const { SUPPORTED_EFFORTS } = await import("../native-host/bridge.js");
+  assert.equal(DEFAULT_SETTINGS.codexEffort, "low");
+  for (const effort of EFFORT_OPTIONS.codex) {
+    assert.ok(SUPPORTED_EFFORTS.codex.has(effort), `bridge rejects ${effort}`);
+  }
+  assert.ok(EFFORT_OPTIONS.codex.includes("none"));
+});
+
 test("CLI runner kills the child when the request is cancelled", async () => {
   let killedWith;
   const controller = new AbortController();

@@ -166,7 +166,7 @@ test("settings default to the fast models", () => {
   assert.deepEqual(getProviderOptions({}), {
     provider: "codex",
     model: "",
-    effort: "minimal"
+    effort: "low"
   });
   assert.equal(DEFAULT_SETTINGS.provider, "codex");
 });

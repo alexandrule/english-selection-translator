@@ -3,7 +3,7 @@ import { createDefaultProviders } from "./providers.js";
 export const MAX_TEXT_LENGTH = 2_000;
 export const SUPPORTED_PROVIDERS = new Set(["codex", "claude"]);
 export const SUPPORTED_EFFORTS = {
-  codex: new Set(["minimal", "low", "medium", "high", "xhigh"]),
+  codex: new Set(["none", "minimal", "low", "medium", "high", "xhigh", "max"]),
   claude: new Set(["low", "medium", "high", "xhigh", "max"])
 };
 // Model IDs and aliases such as "haiku", "claude-haiku-4-5", "sonnet[1m]" or
