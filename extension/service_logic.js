@@ -83,21 +83,7 @@ export async function translateSelectionWithNativeHost(message, {
       sendNativeMessage(HOST_NAME, request),
       nativeTimeoutMs
     );
-    if (response?.ok) {
-      const translation = String(response.translation || "").trim();
-      if (cache && translation) {
-        await safeCacheCall(() => cache.set(cacheKey, translation));
-      }
-      return {
-        ok: true,
-        translation
-      };
-    }
-
-    return uiError(
-      response?.errorCode || "NATIVE_HOST_ERROR",
-      mapNativeHostError(response?.errorCode)
-    );
+    return finishNativeResponse(response, { cache, cacheKey });
   } catch (error) {
     if (error?.code === "NATIVE_HOST_TIMEOUT") {
       return uiError("NATIVE_HOST_TIMEOUT", "Translation timed out.");
@@ -106,12 +92,183 @@ export async function translateSelectionWithNativeHost(message, {
   }
 }
 
+// Streams the translation over a connectNative port. onPartial receives the
+// translation so far. Falls back to the one-shot request when the port fails
+// before any text arrived or the host could not read the streamed output.
+export async function translateSelectionStreaming(message, {
+  provider = "codex",
+  model = "",
+  effort = "",
+  cache = null,
+  idFactory = defaultIdFactory,
+  nativeTimeoutMs = DEFAULT_NATIVE_TIMEOUT_MS,
+  connectNative,
+  sendNativeMessage,
+  onPartial,
+  signal
+} = {}) {
+  const oneShot = () => translateSelectionWithNativeHost(message, {
+    provider,
+    model,
+    effort,
+    cache,
+    idFactory,
+    nativeTimeoutMs,
+    sendNativeMessage
+  });
+
+  if (typeof connectNative !== "function") {
+    return oneShot();
+  }
+  if (!isTranslateSelectionMessage(message)) {
+    return uiError("INVALID_MESSAGE", "Select English text to translate.");
+  }
+
+  let request;
+  try {
+    request = createNativeRequest({ text: message.text, provider, model, effort, idFactory });
+  } catch {
+    return uiError("EMPTY_TEXT", "Select English text to translate.");
+  }
+
+  const cacheKey = cache
+    ? createCacheKey({ provider, model, effort, text: request.text })
+    : null;
+  if (cache) {
+    const cached = await safeCacheCall(() => cache.get(cacheKey));
+    if (cached) {
+      return { ok: true, translation: cached, cached: true };
+    }
+  }
+
+  const outcome = await streamFromNativeHost({
+    request: { ...request, stream: true },
+    connectNative,
+    nativeTimeoutMs,
+    onPartial,
+    signal
+  });
+
+  switch (outcome.type) {
+    case "cancelled":
+      return uiError("CANCELLED", "Translation was cancelled.");
+    case "timeout":
+      return uiError("NATIVE_HOST_TIMEOUT", "Translation timed out.");
+    case "disconnected":
+      return outcome.sawPartial
+        ? uiError("NATIVE_HOST_UNAVAILABLE", "Native translator bridge is unavailable.")
+        : oneShot();
+    default:
+      if (outcome.response?.errorCode === "STREAM_PARSE_FAILED") {
+        return oneShot();
+      }
+      return finishNativeResponse(outcome.response, { cache, cacheKey });
+  }
+}
+
+function streamFromNativeHost({ request, connectNative, nativeTimeoutMs, onPartial, signal }) {
+  return new Promise((resolve) => {
+    let port;
+    let settled = false;
+    let sawPartial = false;
+    let timeout;
+
+    function settle(outcome, { disconnect = true } = {}) {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timeout);
+      signal?.removeEventListener?.("abort", onAbort);
+      if (disconnect) {
+        try {
+          port?.disconnect();
+        } catch {
+          // Already disconnected.
+        }
+      }
+      resolve(outcome);
+    }
+
+    function onAbort() {
+      settle({ type: "cancelled" });
+    }
+
+    if (signal?.aborted) {
+      resolve({ type: "cancelled" });
+      return;
+    }
+
+    try {
+      port = connectNative(HOST_NAME);
+    } catch {
+      resolve({ type: "disconnected", sawPartial: false });
+      return;
+    }
+
+    port.onMessage.addListener((frame) => {
+      if (!frame || typeof frame !== "object") {
+        return;
+      }
+      if (frame.id !== request.id && frame.id !== null) {
+        return;
+      }
+      if (frame.type === "partial") {
+        if (typeof frame.text === "string" && frame.text) {
+          sawPartial = true;
+          try {
+            onPartial?.(frame.text);
+          } catch {
+            // The page may have gone away; keep translating.
+          }
+        }
+        return;
+      }
+      if (Object.hasOwn(frame, "ok")) {
+        settle({ type: "response", response: frame });
+      }
+    });
+    port.onDisconnect.addListener(() => {
+      settle({ type: "disconnected", sawPartial }, { disconnect: false });
+    });
+    signal?.addEventListener?.("abort", onAbort, { once: true });
+    if (Number.isFinite(nativeTimeoutMs) && nativeTimeoutMs > 0) {
+      timeout = setTimeout(() => settle({ type: "timeout" }), nativeTimeoutMs);
+    }
+
+    try {
+      port.postMessage(request);
+    } catch {
+      settle({ type: "disconnected", sawPartial: false });
+    }
+  });
+}
+
+async function finishNativeResponse(response, { cache, cacheKey }) {
+  if (response?.ok) {
+    const translation = String(response.translation || "").trim();
+    if (cache && translation) {
+      await safeCacheCall(() => cache.set(cacheKey, translation));
+    }
+    return {
+      ok: true,
+      translation
+    };
+  }
+
+  return uiError(
+    response?.errorCode || "NATIVE_HOST_ERROR",
+    mapNativeHostError(response?.errorCode)
+  );
+}
+
 export async function translateContextMenuSelection(info, tab, {
   provider = "codex",
   model = "",
   effort = "",
   cache = null,
   idFactory = defaultIdFactory,
+  connectNative,
   sendNativeMessage,
   sendTabMessage
 } = {}) {
@@ -122,7 +279,8 @@ export async function translateContextMenuSelection(info, tab, {
   const originalText = typeof info.selectionText === "string"
     ? info.selectionText.trim()
     : "";
-  const result = await translateSelectionWithNativeHost(
+  const canShow = tab?.id !== undefined && typeof sendTabMessage === "function";
+  const result = await translateSelectionStreaming(
     {
       type: "TRANSLATE_SELECTION",
       text: originalText
@@ -133,7 +291,17 @@ export async function translateContextMenuSelection(info, tab, {
       effort,
       cache,
       idFactory,
-      sendNativeMessage
+      connectNative,
+      sendNativeMessage,
+      onPartial: canShow
+        ? (text) => {
+          Promise.resolve(sendTabMessage(tab.id, {
+            type: "SHOW_TRANSLATION_PROGRESS",
+            originalText,
+            text
+          })).catch(() => {});
+        }
+        : undefined
     }
   );
 
@@ -214,6 +382,8 @@ function mapNativeHostError(errorCode) {
     case "UNKNOWN_PROVIDER":
     case "PROVIDER_UNAVAILABLE":
       return "Selected translation provider is unavailable.";
+    case "CANCELLED":
+      return "Translation was cancelled.";
     case "INVALID_MODEL":
     case "INVALID_EFFORT":
       return "Model or effort setting is not supported. Check the extension options.";

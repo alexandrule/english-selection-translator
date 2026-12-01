@@ -133,6 +133,160 @@ test("content UI shows diagnostic error code for failed translations", async () 
   assert.equal(ui.elements.diagnostic.hidden, false);
 });
 
+test("content UI streams partial text over a port and enables copy when done", async () => {
+  const { SelectionTranslatorContentLogic, SelectionTranslatorContentUi } = await loadUi();
+  const chrome = createFakeStreamingChrome();
+  const ui = SelectionTranslatorContentUi.createSelectionTranslatorUi({
+    document: new FakeDocument(),
+    window: createFakeWindow(),
+    chrome,
+    logic: SelectionTranslatorContentLogic,
+    translateTimeoutMs: 200
+  });
+
+  ui.updateSelectionUi();
+  ui.elements.button.dispatchEvent(createFakeEvent("click", ui.elements.button));
+
+  const port = chrome.ports[0];
+  assert.equal(port.name, "translate-selection");
+  assert.deepEqual(JSON.parse(JSON.stringify(port.posted[0])), {
+    type: "TRANSLATE_SELECTION",
+    text: "gains"
+  });
+
+  port.emit({ type: "partial", text: "câști" });
+  assert.equal(ui.elements.result.textContent, "câști");
+  assert.equal(ui.elements.result.dataset.state, "streaming");
+  assert.equal(ui.elements.copyButton.disabled, true);
+
+  port.emit({ type: "result", result: { ok: true, translation: "câștiguri" } });
+  assert.equal(ui.elements.result.textContent, "câștiguri");
+  assert.equal(ui.elements.result.dataset.state, "ok");
+  assert.equal(ui.elements.copyButton.disabled, false);
+  assert.equal(port.disconnected, true);
+});
+
+test("closing the popup disconnects the streaming port", async () => {
+  const { SelectionTranslatorContentLogic, SelectionTranslatorContentUi } = await loadUi();
+  const chrome = createFakeStreamingChrome();
+  const ui = SelectionTranslatorContentUi.createSelectionTranslatorUi({
+    document: new FakeDocument(),
+    window: createFakeWindow(),
+    chrome,
+    logic: SelectionTranslatorContentLogic,
+    translateTimeoutMs: 200
+  });
+
+  ui.updateSelectionUi();
+  ui.elements.button.dispatchEvent(createFakeEvent("click", ui.elements.button));
+  chrome.ports[0].emit({ type: "partial", text: "câști" });
+  ui.elements.closeButton.dispatchEvent(createFakeEvent("click", ui.elements.closeButton));
+
+  assert.equal(chrome.ports[0].disconnected, true);
+  assert.equal(ui.elements.popup.hidden, true);
+
+  chrome.ports[0].emit({ type: "result", result: { ok: true, translation: "late" } });
+  assert.equal(ui.elements.popup.hidden, true);
+});
+
+test("a new translation closes the previous port", async () => {
+  const { SelectionTranslatorContentLogic, SelectionTranslatorContentUi } = await loadUi();
+  const chrome = createFakeStreamingChrome();
+  const ui = SelectionTranslatorContentUi.createSelectionTranslatorUi({
+    document: new FakeDocument(),
+    window: createFakeWindow(),
+    chrome,
+    logic: SelectionTranslatorContentLogic,
+    translateTimeoutMs: 200
+  });
+
+  ui.updateSelectionUi();
+  ui.elements.button.dispatchEvent(createFakeEvent("click", ui.elements.button));
+  ui.elements.button.dispatchEvent(createFakeEvent("click", ui.elements.button));
+
+  assert.equal(chrome.ports.length, 2);
+  assert.equal(chrome.ports[0].disconnected, true);
+  assert.equal(chrome.ports[1].disconnected, false);
+});
+
+test("content UI shows an error if the worker port drops mid-translation", async () => {
+  const { SelectionTranslatorContentLogic, SelectionTranslatorContentUi } = await loadUi();
+  const chrome = createFakeStreamingChrome();
+  const ui = SelectionTranslatorContentUi.createSelectionTranslatorUi({
+    document: new FakeDocument(),
+    window: createFakeWindow(),
+    chrome,
+    logic: SelectionTranslatorContentLogic,
+    translateTimeoutMs: 200
+  });
+
+  ui.updateSelectionUi();
+  ui.elements.button.dispatchEvent(createFakeEvent("click", ui.elements.button));
+  chrome.ports[0].workerDisconnect();
+
+  assert.equal(ui.elements.result.dataset.state, "error");
+  assert.equal(ui.elements.diagnostic.textContent, "Code: NATIVE_HOST_UNAVAILABLE");
+});
+
+test("context menu progress messages show streaming text", async () => {
+  const { SelectionTranslatorContentLogic, SelectionTranslatorContentUi } = await loadUi();
+  const ui = SelectionTranslatorContentUi.createSelectionTranslatorUi({
+    document: new FakeDocument(),
+    window: createFakeWindow(),
+    chrome: createFakeChrome(),
+    logic: SelectionTranslatorContentLogic
+  });
+
+  ui.updateSelectionUi();
+  ui.handleRuntimeMessage(
+    { type: "SHOW_TRANSLATION_PROGRESS", originalText: "gains", text: "câști" },
+    {},
+    () => {}
+  );
+
+  assert.equal(ui.elements.result.textContent, "câști");
+  assert.equal(ui.elements.result.dataset.state, "streaming");
+  assert.equal(ui.elements.popup.hidden, false);
+});
+
+function createFakeStreamingChrome() {
+  const ports = [];
+  return {
+    ports,
+    runtime: {
+      lastError: null,
+      sendMessage() {
+        throw new Error("streaming UI should use a port");
+      },
+      connect({ name }) {
+        const messageListeners = [];
+        const disconnectListeners = [];
+        const port = {
+          name,
+          posted: [],
+          disconnected: false,
+          onMessage: { addListener: (fn) => messageListeners.push(fn) },
+          onDisconnect: { addListener: (fn) => disconnectListeners.push(fn) },
+          postMessage(message) {
+            port.posted.push(message);
+          },
+          disconnect() {
+            port.disconnected = true;
+          },
+          emit(message) {
+            messageListeners.forEach((fn) => fn(message));
+          },
+          workerDisconnect() {
+            disconnectListeners.forEach((fn) => fn());
+          }
+        };
+        ports.push(port);
+        return port;
+      }
+    }
+  };
+}
+
 function createFakeWindow() {
   return {
     scrollX: 0,

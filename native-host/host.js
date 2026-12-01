@@ -12,7 +12,8 @@ export async function runNativeHost({
   stdin = process.stdin,
   stdout = process.stdout,
   stderr = process.stderr,
-  handleRequest = handleNativeRequest
+  handleRequest = handleNativeRequest,
+  abortController = new AbortController()
 } = {}) {
   const logger = createHostLogger({ stderr });
   let buffer = Buffer.alloc(0);
@@ -25,10 +26,24 @@ export async function runNativeHost({
 
   await new Promise((resolve, reject) => {
     stdin.on("end", () => {
+      // Chrome closed the port (popup closed or request replaced): stop any
+      // running CLI instead of letting it finish in the background.
+      abortController.abort();
       processing.then(resolve, reject);
     });
-    stdin.on("error", reject);
+    stdin.on("error", (error) => {
+      abortController.abort();
+      reject(error);
+    });
   });
+
+  function write(message) {
+    try {
+      stdout.write(encodeNativeMessage(message));
+    } catch (error) {
+      logger.error(`Could not write to Chrome: ${error.message}`);
+    }
+  }
 
   async function processBufferedMessages() {
     while (buffer.length >= 4) {
@@ -59,25 +74,36 @@ export async function runNativeHost({
         continue;
       }
 
-      const response = await handleRequest(message);
-      stdout.write(encodeNativeMessage(response));
+      const response = await handleRequest(message, {
+        onPartial: write,
+        signal: abortController.signal
+      });
+      write(response);
     }
   }
 
   function writeProtocolError(error) {
     logger.error(error.message);
     const errorCode = error instanceof NativeProtocolError ? error.code : "BAD_FRAME";
-    stdout.write(encodeNativeMessage({
+    write({
       id: null,
       ok: false,
       errorCode,
       message: "Native host received an invalid message."
-    }));
+    });
   }
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  runNativeHost().catch((error) => {
+  const abortController = new AbortController();
+  // Chrome may close the pipe before we finish writing.
+  process.stdout.on("error", () => {});
+  process.once("SIGTERM", () => {
+    abortController.abort();
+    setTimeout(() => process.exit(0), 200).unref();
+  });
+
+  runNativeHost({ abortController }).catch((error) => {
     process.stderr.write(`[selection-translator:error] ${error.message}\n`);
     process.stdout.write(encodeNativeMessage({
       id: null,

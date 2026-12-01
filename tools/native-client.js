@@ -9,8 +9,13 @@ export const LAUNCHER_PATH = path.join(
   `${HOST_NAME}.sh`
 );
 
-// Sends one framed request to the registered native host, the same way Chrome does.
-export function sendToNativeHost(request, { launcherPath = LAUNCHER_PATH } = {}) {
+// Sends one framed request to the registered native host, the same way Chrome
+// does. stdin stays open until the final response arrives, because the host
+// treats a closed stdin as "Chrome disconnected" and cancels the translation.
+export function sendToNativeHost(request, {
+  launcherPath = LAUNCHER_PATH,
+  onPartial
+} = {}) {
   const payload = Buffer.from(JSON.stringify(request));
   const frame = Buffer.alloc(4 + payload.length);
   frame.writeUInt32LE(payload.length, 0);
@@ -19,30 +24,48 @@ export function sendToNativeHost(request, { launcherPath = LAUNCHER_PATH } = {})
   return new Promise((resolve, reject) => {
     const startedAt = Date.now();
     const host = spawn(launcherPath);
-    let stdout = Buffer.alloc(0);
+    let buffer = Buffer.alloc(0);
     let stderr = "";
+    let response;
+    let firstPartialMs = null;
+    let finishedAt;
 
     host.stdout.on("data", (chunk) => {
-      stdout = Buffer.concat([stdout, chunk]);
+      buffer = Buffer.concat([buffer, chunk]);
+      while (buffer.length >= 4) {
+        const length = buffer.readUInt32LE(0);
+        if (buffer.length < 4 + length) {
+          return;
+        }
+        const message = JSON.parse(buffer.subarray(4, 4 + length).toString("utf8"));
+        buffer = buffer.subarray(4 + length);
+
+        if (message?.type === "partial") {
+          firstPartialMs ??= Date.now() - startedAt;
+          onPartial?.(message.text);
+          continue;
+        }
+        response = message;
+        finishedAt = Date.now();
+        host.stdin.end();
+      }
     });
     host.stderr.on("data", (chunk) => {
       stderr += chunk;
     });
     host.on("error", reject);
     host.on("close", (code) => {
-      const elapsedMs = Date.now() - startedAt;
-      if (code !== 0) {
-        reject(new Error(`Native host exited with code ${code}. ${stderr.trim()}`));
+      if (!response) {
+        reject(new Error(`Native host exited with code ${code} without a response. ${stderr.trim()}`));
         return;
       }
-      if (stdout.length < 4) {
-        reject(new Error(`Native host returned no framed response. ${stderr.trim()}`));
-        return;
-      }
-      const length = stdout.readUInt32LE(0);
-      const response = JSON.parse(stdout.subarray(4, 4 + length).toString("utf8"));
-      resolve({ elapsedMs, response, stderr: stderr.trim() });
+      resolve({
+        elapsedMs: finishedAt - startedAt,
+        firstPartialMs,
+        response,
+        stderr: stderr.trim()
+      });
     });
-    host.stdin.end(frame);
+    host.stdin.write(frame);
   });
 }
