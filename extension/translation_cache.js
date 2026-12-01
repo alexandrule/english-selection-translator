@@ -2,7 +2,9 @@
 // Entries are keyed by provider, model, effort and the selected text, and the
 // least recently used entries are dropped once the cache is full.
 
-export const CACHE_STORAGE_KEY = "translationCache";
+// Bumped when the prompt changes so translations made by an older prompt
+// (including refusals of short selections) are not served again.
+export const CACHE_STORAGE_KEY = "translationCache.v2";
 export const DEFAULT_CACHE_MAX_ENTRIES = 500;
 
 export function createCacheKey({ provider, model = "", effort = "", text }) {

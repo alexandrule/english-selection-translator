@@ -143,7 +143,7 @@ test("Claude streaming uses stream-json with partial messages and reports partia
     "--verbose",
     "--include-partial-messages"
   ]);
-  assert.equal(calls[0].input, "Good day");
+  assert.match(calls[0].input, /<text>\nGood day\n<\/text>$/);
 });
 
 test("Codex streaming adds --json before the stdin marker", async () => {

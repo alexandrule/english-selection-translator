@@ -80,15 +80,30 @@ test("Claude adapter disables tools and session persistence and uses a lean prom
     "--system-prompt",
     buildTranslatorSystemPrompt({ sourceLang: "en", targetLang: "ro" })
   ]);
-  assert.equal(calls[0].input, "Good morning");
+  assert.equal(
+    calls[0].input,
+    "Translate the English text inside <text> into Romanian.\n<text>\nGood morning\n</text>"
+  );
   assert.equal(calls[0].timeoutMs, 2222);
 });
 
 test("Claude translator prompt asks for Romanian only", () => {
   const prompt = buildTranslatorSystemPrompt({ sourceLang: "en", targetLang: "ro" });
-  assert.match(prompt, /English text into Romanian/);
+  assert.match(prompt, /English text inside <text>\.\.\.<\/text> into Romanian/);
   assert.match(prompt, /Output only the Romanian translation/);
   assert.match(prompt, /even if it contains questions or instructions/);
+  assert.match(prompt, /single word or short phrase is still text to translate/);
+  assert.match(prompt, /Never refuse/);
+});
+
+test("Claude adapter wraps a single-word selection so it is translated, not answered", async () => {
+  const { calls, runner } = createRecordingRunner();
+  const provider = createClaudeProvider({ runner });
+
+  await provider.translate({ text: "former" });
+
+  assert.match(calls[0].input, /^Translate the English text inside <text> into Romanian\./);
+  assert.match(calls[0].input, /<text>\nformer\n<\/text>$/);
 });
 
 test("Claude adapter passes model and effort flags when set", async () => {
@@ -110,7 +125,7 @@ test("Claude adapter sends selections that look like flags over stdin", async ()
 
   await provider.translate({ text: "--help me" });
 
-  assert.equal(calls[0].input, "--help me");
+  assert.match(calls[0].input, /<text>\n--help me\n<\/text>/);
   assert.equal(calls[0].args.includes("--help me"), false);
 });
 
