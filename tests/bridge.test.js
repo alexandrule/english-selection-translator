@@ -97,3 +97,67 @@ test("rejects oversized selected text", async () => {
   assert.equal(response.ok, false);
   assert.equal(response.errorCode, "TEXT_TOO_LARGE");
 });
+
+test("passes valid model and effort through to the provider", async () => {
+  let received;
+  const response = await handleNativeRequest(
+    {
+      id: "fast",
+      action: "translate",
+      provider: "claude",
+      text: "Hello",
+      model: "haiku",
+      effort: "low"
+    },
+    {
+      providers: {
+        claude: {
+          async translate(options) {
+            received = options;
+            return { ok: true, translation: "Salut" };
+          }
+        }
+      }
+    }
+  );
+
+  assert.equal(response.ok, true);
+  assert.equal(received.model, "haiku");
+  assert.equal(received.effort, "low");
+});
+
+test("omits model and effort when not provided", () => {
+  const valid = validateNativeRequest({
+    id: "plain",
+    action: "translate",
+    provider: "codex",
+    text: "Hello"
+  });
+
+  assert.equal(Object.hasOwn(valid, "model"), false);
+  assert.equal(Object.hasOwn(valid, "effort"), false);
+});
+
+test("rejects model names that could be read as CLI flags", async () => {
+  for (const model of ["--dangerously-skip-permissions", "-x", "haiku low", "a".repeat(81), 42]) {
+    const response = await handleNativeRequest(
+      { id: "bad-model", action: "translate", provider: "claude", text: "Hello", model },
+      { providers }
+    );
+    assert.equal(response.errorCode, "INVALID_MODEL", String(model));
+  }
+});
+
+test("rejects effort levels the provider does not support", async () => {
+  const claudeMinimal = await handleNativeRequest(
+    { id: "e1", action: "translate", provider: "claude", text: "Hello", effort: "minimal" },
+    { providers }
+  );
+  const codexMax = await handleNativeRequest(
+    { id: "e2", action: "translate", provider: "codex", text: "Hello", effort: "max" },
+    { providers }
+  );
+
+  assert.equal(claudeMinimal.errorCode, "INVALID_EFFORT");
+  assert.equal(codexMax.errorCode, "INVALID_EFFORT");
+});

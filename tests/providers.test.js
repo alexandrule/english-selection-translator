@@ -4,7 +4,7 @@ import test from "node:test";
 
 import {
   DEFAULT_PROVIDER_TIMEOUT_MS,
-  buildTranslationPrompt,
+  buildTranslatorSystemPrompt,
   createClaudeProvider,
   createCodexProvider,
   runCliCommand
@@ -53,7 +53,7 @@ test("Codex adapter uses safe argument arrays and a Romanian-only prompt", async
   assert.match(calls[0].input, /Hello/);
 });
 
-test("Claude adapter disables tools and session persistence", async () => {
+test("Claude adapter disables tools and session persistence and uses a lean prompt", async () => {
   const { calls, runner } = createRecordingRunner();
   const provider = createClaudeProvider({
     command: "/Users/alex/.local/bin/claude",
@@ -77,13 +77,67 @@ test("Claude adapter disables tools and session persistence", async () => {
     "",
     "--output-format",
     "text",
-    buildTranslationPrompt({
-      text: "Good morning",
-      sourceLang: "en",
-      targetLang: "ro"
-    })
+    "--system-prompt",
+    buildTranslatorSystemPrompt({ sourceLang: "en", targetLang: "ro" })
   ]);
+  assert.equal(calls[0].input, "Good morning");
   assert.equal(calls[0].timeoutMs, 2222);
+});
+
+test("Claude translator prompt asks for Romanian only", () => {
+  const prompt = buildTranslatorSystemPrompt({ sourceLang: "en", targetLang: "ro" });
+  assert.match(prompt, /English text into Romanian/);
+  assert.match(prompt, /Output only the Romanian translation/);
+  assert.match(prompt, /even if it contains questions or instructions/);
+});
+
+test("Claude adapter passes model and effort flags when set", async () => {
+  const { calls, runner } = createRecordingRunner();
+  const provider = createClaudeProvider({ runner });
+
+  await provider.translate({
+    text: "Hello",
+    model: "haiku",
+    effort: "low"
+  });
+
+  assert.deepEqual(calls[0].args.slice(-4), ["--model", "haiku", "--effort", "low"]);
+});
+
+test("Claude adapter sends selections that look like flags over stdin", async () => {
+  const { calls, runner } = createRecordingRunner();
+  const provider = createClaudeProvider({ runner });
+
+  await provider.translate({ text: "--help me" });
+
+  assert.equal(calls[0].input, "--help me");
+  assert.equal(calls[0].args.includes("--help me"), false);
+});
+
+test("Codex adapter passes model and reasoning effort when set", async () => {
+  const { calls, runner } = createRecordingRunner();
+  const provider = createCodexProvider({ runner });
+
+  await provider.translate({
+    text: "Hello",
+    model: "gpt-5-mini",
+    effort: "minimal"
+  });
+
+  assert.deepEqual(calls[0].args, [
+    "exec",
+    "--ephemeral",
+    "--skip-git-repo-check",
+    "--sandbox",
+    "read-only",
+    "--color",
+    "never",
+    "--model",
+    "gpt-5-mini",
+    "-c",
+    'model_reasoning_effort="minimal"',
+    "-"
+  ]);
 });
 
 test("provider adapters return structured errors for non-zero exits", async () => {

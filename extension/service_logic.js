@@ -1,3 +1,5 @@
+import { createCacheKey } from "./translation_cache.js";
+
 export const HOST_NAME = "com.alex.english_romanian_selection_translator";
 export const CONTEXT_MENU_ID = "translate-selection-ro";
 export const CONTEXT_MENU_TITLE = "RO: Translate selection to Romanian";
@@ -14,6 +16,8 @@ export function createContextMenuProperties() {
 export function createNativeRequest({
   text,
   provider = "codex",
+  model = "",
+  effort = "",
   idFactory = defaultIdFactory
 }) {
   const selectedText = typeof text === "string" ? text.trim() : "";
@@ -21,7 +25,7 @@ export function createNativeRequest({
     throw new Error("EMPTY_TEXT");
   }
 
-  return {
+  const request = {
     id: idFactory(),
     action: "translate",
     provider,
@@ -29,10 +33,20 @@ export function createNativeRequest({
     sourceLang: "en",
     targetLang: "ro"
   };
+  if (model) {
+    request.model = model;
+  }
+  if (effort) {
+    request.effort = effort;
+  }
+  return request;
 }
 
 export async function translateSelectionWithNativeHost(message, {
   provider = "codex",
+  model = "",
+  effort = "",
+  cache = null,
   idFactory = defaultIdFactory,
   nativeTimeoutMs = DEFAULT_NATIVE_TIMEOUT_MS,
   sendNativeMessage
@@ -46,10 +60,22 @@ export async function translateSelectionWithNativeHost(message, {
     request = createNativeRequest({
       text: message.text,
       provider,
+      model,
+      effort,
       idFactory
     });
   } catch {
     return uiError("EMPTY_TEXT", "Select English text to translate.");
+  }
+
+  const cacheKey = cache
+    ? createCacheKey({ provider, model, effort, text: request.text })
+    : null;
+  if (cache) {
+    const cached = await safeCacheCall(() => cache.get(cacheKey));
+    if (cached) {
+      return { ok: true, translation: cached, cached: true };
+    }
   }
 
   try {
@@ -58,9 +84,13 @@ export async function translateSelectionWithNativeHost(message, {
       nativeTimeoutMs
     );
     if (response?.ok) {
+      const translation = String(response.translation || "").trim();
+      if (cache && translation) {
+        await safeCacheCall(() => cache.set(cacheKey, translation));
+      }
       return {
         ok: true,
-        translation: String(response.translation || "").trim()
+        translation
       };
     }
 
@@ -78,6 +108,9 @@ export async function translateSelectionWithNativeHost(message, {
 
 export async function translateContextMenuSelection(info, tab, {
   provider = "codex",
+  model = "",
+  effort = "",
+  cache = null,
   idFactory = defaultIdFactory,
   sendNativeMessage,
   sendTabMessage
@@ -96,6 +129,9 @@ export async function translateContextMenuSelection(info, tab, {
     },
     {
       provider,
+      model,
+      effort,
+      cache,
       idFactory,
       sendNativeMessage
     }
@@ -117,6 +153,8 @@ export async function translateContextMenuSelection(info, tab, {
 
 export async function runBridgeDiagnostic({
   provider = "codex",
+  model = "",
+  effort = "",
   idFactory = () => "diagnostic",
   nativeTimeoutMs = DEFAULT_NATIVE_TIMEOUT_MS,
   now = () => Date.now(),
@@ -130,6 +168,8 @@ export async function runBridgeDiagnostic({
     },
     {
       provider,
+      model,
+      effort,
       idFactory,
       nativeTimeoutMs,
       sendNativeMessage
@@ -174,6 +214,9 @@ function mapNativeHostError(errorCode) {
     case "UNKNOWN_PROVIDER":
     case "PROVIDER_UNAVAILABLE":
       return "Selected translation provider is unavailable.";
+    case "INVALID_MODEL":
+    case "INVALID_EFFORT":
+      return "Model or effort setting is not supported. Check the extension options.";
     case "PROVIDER_NOT_FOUND":
       return "Translation provider CLI was not found.";
     case "PROVIDER_TIMEOUT":
@@ -186,6 +229,15 @@ function mapNativeHostError(errorCode) {
       return "Translation provider failed.";
     default:
       return "Translation failed.";
+  }
+}
+
+async function safeCacheCall(fn) {
+  try {
+    return await fn();
+  } catch {
+    // A broken cache must never block a translation.
+    return null;
   }
 }
 

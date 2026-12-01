@@ -14,6 +14,24 @@ Smoke-test the registered native bridge:
 npm run smoke:native -- codex predatory
 ```
 
+Benchmark translation speed through the registered native host (run on the Mac where the host is installed):
+
+```bash
+npm run bench -- claude                       # CLI default model vs. haiku:low
+npm run bench -- claude haiku:low sonnet:low  # specific model:effort pairs
+npm run bench -- codex default:default default:minimal
+RUNS=5 npm run bench -- claude                # runs per setting (default 3)
+```
+
+## Speed Settings
+
+The options page sets the model and effort per provider. Smaller models and lower effort are faster; leave a field empty to use the CLI's own default.
+
+- Claude Code defaults to `haiku` with `low` effort and a short translator system prompt instead of Claude Code's default agent prompt.
+- Codex defaults to your configured Codex model with `minimal` reasoning effort.
+
+Successful translations are cached in `chrome.storage.local` (up to 500 entries, least recently used dropped first) and reused instantly. The cache stays on this computer across browser restarts; clear it from the options page.
+
 ## Local Install
 
 Create a stable unpacked-extension ID:
