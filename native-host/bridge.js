@@ -2,6 +2,13 @@ import { createDefaultProviders } from "./providers.js";
 
 export const MAX_TEXT_LENGTH = 2_000;
 export const SUPPORTED_PROVIDERS = new Set(["codex", "claude"]);
+export const SUPPORTED_EFFORTS = {
+  codex: new Set(["minimal", "low", "medium", "high", "xhigh"]),
+  claude: new Set(["low", "medium", "high", "xhigh", "max"])
+};
+// Model IDs and aliases such as "haiku", "claude-haiku-4-5", "sonnet[1m]" or
+// "gpt-5-mini". Must not start with "-" so it can never be read as a CLI flag.
+const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,79}$/;
 
 class NativeRequestError extends Error {
   constructor(errorCode, message, id = null) {
@@ -40,7 +47,17 @@ export function validateNativeRequest(request) {
     );
   }
 
-  return {
+  const model = request.model ?? "";
+  if (typeof model !== "string" || (model && !MODEL_PATTERN.test(model))) {
+    throw new NativeRequestError("INVALID_MODEL", "Unsupported model name.", id);
+  }
+
+  const effort = request.effort ?? "";
+  if (typeof effort !== "string" || (effort && !SUPPORTED_EFFORTS[request.provider].has(effort))) {
+    throw new NativeRequestError("INVALID_EFFORT", "Unsupported effort level.", id);
+  }
+
+  const validRequest = {
     id,
     action: "translate",
     provider: request.provider,
@@ -48,6 +65,13 @@ export function validateNativeRequest(request) {
     sourceLang: request.sourceLang || "en",
     targetLang: request.targetLang || "ro"
   };
+  if (model) {
+    validRequest.model = model;
+  }
+  if (effort) {
+    validRequest.effort = effort;
+  }
+  return validRequest;
 }
 
 export async function handleNativeRequest(request, {
@@ -77,7 +101,9 @@ export async function handleNativeRequest(request, {
     const result = await provider.translate({
       text: validRequest.text,
       sourceLang: validRequest.sourceLang,
-      targetLang: validRequest.targetLang
+      targetLang: validRequest.targetLang,
+      model: validRequest.model || "",
+      effort: validRequest.effort || ""
     });
 
     if (!result?.ok) {

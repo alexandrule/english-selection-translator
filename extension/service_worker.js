@@ -5,6 +5,16 @@ import {
   translateContextMenuSelection,
   translateSelectionWithNativeHost
 } from "./service_logic.js";
+import { DEFAULT_SETTINGS, getProviderOptions } from "./settings.js";
+import { createTranslationCache } from "./translation_cache.js";
+
+const translationCache = createTranslationCache({
+  storage: {
+    get: (key) => chrome.storage.local.get(key),
+    set: (items) => chrome.storage.local.set(items),
+    remove: (key) => chrome.storage.local.remove(key)
+  }
+});
 
 installContextMenu();
 
@@ -20,6 +30,20 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       at: new Date().toISOString()
     });
     return false;
+  }
+
+  if (message?.type === "CLEAR_TRANSLATION_CACHE") {
+    translationCache.clear()
+      .then(() => sendResponse({ ok: true }))
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+
+  if (message?.type === "GET_TRANSLATION_CACHE_SIZE") {
+    translationCache.size()
+      .then((size) => sendResponse({ ok: true, size }))
+      .catch(() => sendResponse({ ok: false, size: 0 }));
+    return true;
   }
 
   if (message?.type === "RUN_BRIDGE_DIAGNOSTIC") {
@@ -75,10 +99,19 @@ function installContextMenu() {
 }
 
 async function runDiagnostic(message) {
-  const { provider: savedProvider = "codex" } = await getSettings();
-  const provider = message.provider || savedProvider;
+  const settings = await getSettings();
+  const saved = getProviderOptions({
+    ...settings,
+    provider: message.provider || settings.provider
+  });
+  // The options page sends its current (possibly unsaved) form values.
+  const provider = saved.provider;
+  const model = typeof message.model === "string" ? message.model.trim() : saved.model;
+  const effort = typeof message.effort === "string" ? message.effort.trim() : saved.effort;
   const result = await runBridgeDiagnostic({
     provider,
+    model,
+    effort,
     nativeTimeoutMs: message.nativeTimeoutMs || 30_000,
     sendNativeMessage
   });
@@ -87,35 +120,30 @@ async function runDiagnostic(message) {
 }
 
 async function translateFromSelection(message) {
-  const { provider = "codex" } = await getSettings();
+  const { provider, model, effort } = getProviderOptions(await getSettings());
   const startedAt = Date.now();
 
   const result = await translateSelectionWithNativeHost(message, {
     provider,
-    sendNativeMessage(hostName, payload) {
-      return new Promise((resolve, reject) => {
-        chrome.runtime.sendNativeMessage(hostName, payload, (response) => {
-          const error = chrome.runtime.lastError;
-          if (error) {
-            reject(new Error(error.message));
-            return;
-          }
-          resolve(response);
-        });
-      });
-    }
+    model,
+    effort,
+    cache: translationCache,
+    sendNativeMessage
   });
   logTranslationResult("selection", provider, startedAt, result);
   return result;
 }
 
 async function translateContextSelection(info, tab) {
-  const { provider = "codex" } = await getSettings();
+  const { provider, model, effort } = getProviderOptions(await getSettings());
   const startedAt = Date.now();
 
   try {
     const result = await translateContextMenuSelection(info, tab, {
       provider,
+      model,
+      effort,
+      cache: translationCache,
       sendNativeMessage,
       sendTabMessage(tabId, message) {
         return chrome.tabs.sendMessage(tabId, message);
@@ -140,7 +168,7 @@ async function translateContextSelection(info, tab) {
 
 function getSettings() {
   return new Promise((resolve) => {
-    chrome.storage.sync.get({ provider: "codex" }, resolve);
+    chrome.storage.sync.get(DEFAULT_SETTINGS, resolve);
   });
 }
 
@@ -164,6 +192,7 @@ function logTranslationResult(source, provider, startedAt, result) {
     provider,
     elapsedMs,
     ok: Boolean(result?.ok),
+    cached: Boolean(result?.cached),
     errorCode: result?.errorCode
   };
 

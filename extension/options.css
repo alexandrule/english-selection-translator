@@ -22,7 +22,8 @@ form {
   gap: 10px;
 }
 
-.diagnostics {
+.diagnostics,
+.cache {
   margin-top: 28px;
   display: grid;
   gap: 10px;
@@ -39,13 +40,15 @@ label {
 }
 
 select,
+input,
 button {
   min-height: 38px;
   border-radius: 8px;
   font: inherit;
 }
 
-select {
+select,
+input {
   border: 1px solid #cbd5e1;
   background: #ffffff;
   color: #0f172a;
@@ -88,4 +91,29 @@ button:disabled {
   line-height: 1.5;
   overflow: auto;
   white-space: pre-wrap;
+}
+
+fieldset {
+  display: grid;
+  gap: 8px;
+  margin: 6px 0 0;
+  padding: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+}
+
+fieldset[hidden] {
+  display: none;
+}
+
+legend {
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.hint {
+  margin: 0;
+  color: #475569;
+  font-size: 13px;
 }
