@@ -29,7 +29,7 @@ export function buildTranslatorSystemPrompt({ sourceLang = "en", targetLang = "r
   ].join("\n");
 }
 
-export function buildCodexArgs({ model = "", effort = "" } = {}) {
+export function buildCodexArgs({ model = "", effort = "", stream = false } = {}) {
   const args = [
     "exec",
     "--ephemeral",
@@ -45,11 +45,20 @@ export function buildCodexArgs({ model = "", effort = "" } = {}) {
   if (effort) {
     args.push("-c", `model_reasoning_effort="${effort}"`);
   }
+  if (stream) {
+    args.push("--json");
+  }
   args.push("-");
   return args;
 }
 
-export function buildClaudeArgs({ model = "", effort = "", sourceLang = "en", targetLang = "ro" } = {}) {
+export function buildClaudeArgs({
+  model = "",
+  effort = "",
+  sourceLang = "en",
+  targetLang = "ro",
+  stream = false
+} = {}) {
   const args = [
     "--safe-mode",
     "-p",
@@ -57,7 +66,7 @@ export function buildClaudeArgs({ model = "", effort = "", sourceLang = "en", ta
     "--tools",
     "",
     "--output-format",
-    "text",
+    ...(stream ? ["stream-json", "--verbose", "--include-partial-messages"] : ["text"]),
     "--system-prompt",
     buildTranslatorSystemPrompt({ sourceLang, targetLang })
   ];
@@ -76,15 +85,37 @@ export function createCodexProvider({
   timeoutMs = DEFAULT_PROVIDER_TIMEOUT_MS
 } = {}) {
   return {
-    async translate({ text, sourceLang = "en", targetLang = "ro", model = "", effort = "" }) {
+    async translate({ text, sourceLang = "en", targetLang = "ro", model = "", effort = "", signal }) {
       const result = await runner({
         command,
         args: buildCodexArgs({ model, effort }),
         input: buildTranslationPrompt({ text, sourceLang, targetLang }),
-        timeoutMs
+        timeoutMs,
+        signal
       });
 
       return normalizeProviderResult(result);
+    },
+
+    async translateStream({
+      text,
+      sourceLang = "en",
+      targetLang = "ro",
+      model = "",
+      effort = "",
+      onPartial,
+      signal
+    }) {
+      return runStreamingCommand({
+        runner,
+        command,
+        args: buildCodexArgs({ model, effort, stream: true }),
+        input: buildTranslationPrompt({ text, sourceLang, targetLang }),
+        timeoutMs,
+        signal,
+        parser: createCodexStreamParser(),
+        onPartial
+      });
     }
   };
 }
@@ -95,19 +126,237 @@ export function createClaudeProvider({
   timeoutMs = DEFAULT_PROVIDER_TIMEOUT_MS
 } = {}) {
   return {
-    async translate({ text, sourceLang = "en", targetLang = "ro", model = "", effort = "" }) {
+    async translate({ text, sourceLang = "en", targetLang = "ro", model = "", effort = "", signal }) {
       // The selected text goes in over stdin as the whole user message, so
       // selections that start with "-" are never parsed as CLI flags.
       const result = await runner({
         command,
         args: buildClaudeArgs({ model, effort, sourceLang, targetLang }),
         input: text,
-        timeoutMs
+        timeoutMs,
+        signal
       });
 
       return normalizeProviderResult(result);
+    },
+
+    async translateStream({
+      text,
+      sourceLang = "en",
+      targetLang = "ro",
+      model = "",
+      effort = "",
+      onPartial,
+      signal
+    }) {
+      return runStreamingCommand({
+        runner,
+        command,
+        args: buildClaudeArgs({ model, effort, sourceLang, targetLang, stream: true }),
+        input: text,
+        timeoutMs,
+        signal,
+        parser: createClaudeStreamParser(),
+        onPartial
+      });
     }
   };
+}
+
+// Splits streamed stdout into complete lines.
+export function createLineSplitter(onLine) {
+  let buffer = "";
+  return {
+    push(chunk) {
+      buffer += chunk;
+      let newline = buffer.indexOf("\n");
+      while (newline >= 0) {
+        const line = buffer.slice(0, newline);
+        buffer = buffer.slice(newline + 1);
+        if (line.trim()) {
+          onLine(line);
+        }
+        newline = buffer.indexOf("\n");
+      }
+    },
+    flush() {
+      if (buffer.trim()) {
+        onLine(buffer);
+      }
+      buffer = "";
+    }
+  };
+}
+
+// Parses `claude -p --output-format stream-json --verbose --include-partial-messages`.
+// push() returns the translation so far when it grew, otherwise null.
+export function createClaudeStreamParser() {
+  let text = "";
+  let finalText = null;
+  let error = null;
+
+  return {
+    push(line) {
+      const event = parseJsonLine(line);
+      if (!event) {
+        return null;
+      }
+
+      if (event.type === "stream_event") {
+        const inner = event.event;
+        if (
+          inner?.type === "content_block_delta" &&
+          inner.delta?.type === "text_delta" &&
+          typeof inner.delta.text === "string" &&
+          inner.delta.text
+        ) {
+          text += inner.delta.text;
+          return text;
+        }
+        return null;
+      }
+
+      if (event.type === "result") {
+        if (event.is_error || event.subtype !== "success") {
+          error = typeof event.result === "string" && event.result
+            ? event.result
+            : "Translation provider failed.";
+        } else if (typeof event.result === "string") {
+          finalText = event.result;
+        }
+      }
+      return null;
+    },
+
+    result() {
+      if (error) {
+        return { ok: false, errorCode: "PROVIDER_ERROR", message: error };
+      }
+      return streamedTextResult(finalText ?? text);
+    }
+  };
+}
+
+// Parses `codex exec --json`. Handles the current item events and the older
+// `msg` events. Codex may only report the finished message, not word by word.
+export function createCodexStreamParser() {
+  let text = "";
+  let finalText = null;
+  let error = null;
+
+  function update(next) {
+    if (typeof next !== "string" || next === text) {
+      return null;
+    }
+    text = next;
+    return text;
+  }
+
+  return {
+    push(line) {
+      const event = parseJsonLine(line);
+      if (!event) {
+        return null;
+      }
+
+      if (
+        (event.type === "item.started" || event.type === "item.updated" || event.type === "item.completed") &&
+        event.item?.type === "agent_message"
+      ) {
+        if (event.type === "item.completed" && typeof event.item.text === "string") {
+          finalText = event.item.text;
+        }
+        return update(event.item.text);
+      }
+      if (event.type === "turn.failed") {
+        error = event.error?.message || "Translation provider failed.";
+        return null;
+      }
+      if (event.type === "error") {
+        error = event.message || "Translation provider failed.";
+        return null;
+      }
+
+      const msg = event.msg;
+      if (msg?.type === "agent_message_delta" && typeof msg.delta === "string") {
+        return update(text + msg.delta);
+      }
+      if (msg?.type === "agent_message" && typeof msg.message === "string") {
+        finalText = msg.message;
+        return update(msg.message);
+      }
+      if (msg?.type === "error") {
+        error = msg.message || "Translation provider failed.";
+      }
+      return null;
+    },
+
+    result() {
+      const translation = (finalText ?? text).trim();
+      if (!translation && error) {
+        return { ok: false, errorCode: "PROVIDER_ERROR", message: error };
+      }
+      return streamedTextResult(finalText ?? text);
+    }
+  };
+}
+
+async function runStreamingCommand({
+  runner,
+  command,
+  args,
+  input,
+  timeoutMs,
+  signal,
+  parser,
+  onPartial
+}) {
+  const lines = createLineSplitter((line) => {
+    const partial = parser.push(line);
+    if (partial !== null && typeof onPartial === "function") {
+      try {
+        onPartial(partial);
+      } catch {
+        // A failed relay must not break the translation.
+      }
+    }
+  });
+
+  const result = await runner({
+    command,
+    args,
+    input,
+    timeoutMs,
+    signal,
+    onStdout: (chunk) => lines.push(chunk)
+  });
+  lines.flush();
+
+  if (!result?.ok) {
+    return normalizeProviderResult(result);
+  }
+  return parser.result();
+}
+
+function streamedTextResult(value) {
+  const translation = String(value || "").trim();
+  if (!translation) {
+    return {
+      ok: false,
+      errorCode: "STREAM_PARSE_FAILED",
+      message: "Could not read the streamed translation."
+    };
+  }
+  return { ok: true, translation };
+}
+
+function parseJsonLine(line) {
+  try {
+    const value = JSON.parse(line);
+    return value && typeof value === "object" ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 export function createDefaultProviders(options = {}) {
@@ -122,7 +371,9 @@ export async function runCliCommand({
   args = [],
   input = "",
   timeoutMs = DEFAULT_PROVIDER_TIMEOUT_MS,
-  spawn = nodeSpawn
+  spawn = nodeSpawn,
+  onStdout,
+  signal
 }) {
   return new Promise((resolve) => {
     let child;
@@ -139,7 +390,26 @@ export async function runCliCommand({
       if (timeout) {
         clearTimeout(timeout);
       }
+      signal?.removeEventListener?.("abort", cancel);
       resolve(result);
+    }
+
+    function cancel() {
+      try {
+        child?.kill?.("SIGTERM");
+      } catch {
+        // The process may already be gone.
+      }
+      finish({
+        ok: false,
+        errorCode: "CANCELLED",
+        message: "Translation was cancelled."
+      });
+    }
+
+    if (signal?.aborted) {
+      cancel();
+      return;
     }
 
     try {
@@ -148,6 +418,8 @@ export async function runCliCommand({
       finish(spawnErrorResult(error));
       return;
     }
+
+    signal?.addEventListener?.("abort", cancel, { once: true });
 
     timeout = setTimeout(() => {
       try {
@@ -167,6 +439,13 @@ export async function runCliCommand({
 
     child.stdout?.on("data", (chunk) => {
       stdout += chunk;
+      if (typeof onStdout === "function") {
+        try {
+          onStdout(chunk);
+        } catch {
+          // Parsing problems surface in the final result instead.
+        }
+      }
     });
     child.stderr?.on("data", (chunk) => {
       stderr += chunk;

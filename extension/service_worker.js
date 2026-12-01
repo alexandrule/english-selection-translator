@@ -3,8 +3,11 @@ import {
   createContextMenuProperties,
   runBridgeDiagnostic,
   translateContextMenuSelection,
+  translateSelectionStreaming,
   translateSelectionWithNativeHost
 } from "./service_logic.js";
+
+export const TRANSLATE_PORT_NAME = "translate-selection";
 import { DEFAULT_SETTINGS, getProviderOptions } from "./settings.js";
 import { createTranslationCache } from "./translation_cache.js";
 
@@ -79,6 +82,55 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   return true;
 });
 
+// Streaming translations from the content script. The page closes the port when
+// the popup closes, which cancels the native host and its CLI process.
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== TRANSLATE_PORT_NAME) {
+    return;
+  }
+
+  const abortController = new AbortController();
+  let open = true;
+  port.onDisconnect.addListener(() => {
+    open = false;
+    abortController.abort();
+  });
+
+  function post(message) {
+    if (!open) {
+      return;
+    }
+    try {
+      port.postMessage(message);
+    } catch {
+      open = false;
+    }
+  }
+
+  port.onMessage.addListener((message) => {
+    if (message?.type !== "TRANSLATE_SELECTION") {
+      return;
+    }
+
+    streamFromSelection(message, {
+      signal: abortController.signal,
+      onPartial: (text) => post({ type: "partial", text })
+    })
+      .then((result) => post({ type: "result", result }))
+      .catch((error) => {
+        console.error("[RO Translator] streaming translation failed", error);
+        post({
+          type: "result",
+          result: {
+            ok: false,
+            errorCode: "SERVICE_WORKER_ERROR",
+            message: "Translator worker failed."
+          }
+        });
+      });
+  });
+});
+
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId !== CONTEXT_MENU_ID) {
     return;
@@ -134,6 +186,26 @@ async function translateFromSelection(message) {
   return result;
 }
 
+async function streamFromSelection(message, { signal, onPartial }) {
+  const { provider, model, effort } = getProviderOptions(await getSettings());
+  const startedAt = Date.now();
+
+  const result = await translateSelectionStreaming(message, {
+    provider,
+    model,
+    effort,
+    cache: translationCache,
+    connectNative,
+    sendNativeMessage,
+    onPartial,
+    signal
+  });
+  if (result.errorCode !== "CANCELLED") {
+    logTranslationResult("selection-stream", provider, startedAt, result);
+  }
+  return result;
+}
+
 async function translateContextSelection(info, tab) {
   const { provider, model, effort } = getProviderOptions(await getSettings());
   const startedAt = Date.now();
@@ -144,6 +216,7 @@ async function translateContextSelection(info, tab) {
       model,
       effort,
       cache: translationCache,
+      connectNative,
       sendNativeMessage,
       sendTabMessage(tabId, message) {
         return chrome.tabs.sendMessage(tabId, message);
@@ -170,6 +243,10 @@ function getSettings() {
   return new Promise((resolve) => {
     chrome.storage.sync.get(DEFAULT_SETTINGS, resolve);
   });
+}
+
+function connectNative(hostName) {
+  return chrome.runtime.connectNative(hostName);
 }
 
 function sendNativeMessage(hostName, payload) {

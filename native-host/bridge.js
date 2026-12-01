@@ -57,6 +57,10 @@ export function validateNativeRequest(request) {
     throw new NativeRequestError("INVALID_EFFORT", "Unsupported effort level.", id);
   }
 
+  if (request.stream !== undefined && typeof request.stream !== "boolean") {
+    throw new NativeRequestError("INVALID_REQUEST", "Native request stream flag must be a boolean.", id);
+  }
+
   const validRequest = {
     id,
     action: "translate",
@@ -71,11 +75,18 @@ export function validateNativeRequest(request) {
   if (effort) {
     validRequest.effort = effort;
   }
+  if (request.stream) {
+    validRequest.stream = true;
+  }
   return validRequest;
 }
 
+// With `stream: true` and an onPartial callback, partial translations are
+// reported as { id, type: "partial", text } before the final response.
 export async function handleNativeRequest(request, {
-  providers = createDefaultProviders()
+  providers = createDefaultProviders(),
+  onPartial,
+  signal
 } = {}) {
   let validRequest;
 
@@ -98,13 +109,25 @@ export async function handleNativeRequest(request, {
   }
 
   try {
-    const result = await provider.translate({
+    const options = {
       text: validRequest.text,
       sourceLang: validRequest.sourceLang,
       targetLang: validRequest.targetLang,
       model: validRequest.model || "",
-      effort: validRequest.effort || ""
-    });
+      effort: validRequest.effort || "",
+      signal
+    };
+    const canStream = validRequest.stream &&
+      typeof onPartial === "function" &&
+      typeof provider.translateStream === "function";
+    const result = canStream
+      ? await provider.translateStream({
+        ...options,
+        onPartial(text) {
+          onPartial({ id: validRequest.id, type: "partial", text });
+        }
+      })
+      : await provider.translate(options);
 
     if (!result?.ok) {
       return errorResponse(

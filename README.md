@@ -21,7 +21,10 @@ npm run bench -- claude                       # CLI default model vs. haiku:low
 npm run bench -- claude haiku:low sonnet:low  # specific model:effort pairs
 npm run bench -- codex default:default default:minimal
 RUNS=5 npm run bench -- claude                # runs per setting (default 3)
+STREAM=0 npm run bench -- claude              # one-shot requests instead of streaming
 ```
+
+The benchmark reports time to first text and time to the finished translation.
 
 ## Speed Settings
 
@@ -29,6 +32,8 @@ The options page sets the model and effort per provider. Smaller models and lowe
 
 - Claude Code defaults to `haiku` with `low` effort and a short translator system prompt instead of Claude Code's default agent prompt.
 - Codex defaults to your configured Codex model with `minimal` reasoning effort.
+
+Translations stream into the popup as they are generated. The extension opens a `connectNative` port, the host reads Claude's `stream-json` output (or Codex's `--json` events) and sends partial text, and closing the popup closes the port and stops the CLI. Codex usually reports only the finished message, so with Codex the text appears all at once. If streaming fails before any text arrives, the extension falls back to a one-shot request.
 
 Successful translations are cached in `chrome.storage.local` (up to 500 entries, least recently used dropped first) and reused instantly. The cache stays on this computer across browser restarts; clear it from the options page.
 

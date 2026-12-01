@@ -1,5 +1,6 @@
 (function attachSelectionTranslatorContentUi(root) {
   const UI_TIMEOUT_MS = 125_000;
+  const TRANSLATE_PORT_NAME = "translate-selection";
 
   function createSelectionTranslatorUi({
     document,
@@ -14,6 +15,7 @@
     let selectedText = "";
     let requestSerial = 0;
     let pendingUiTimer;
+    let activePort = null;
 
     function updateSelectionUi() {
       selectedText = logic.getSelectedText(window);
@@ -50,6 +52,15 @@
     }
 
     function handleRuntimeMessage(message, _sender, sendResponse) {
+      if (message?.type === "SHOW_TRANSLATION_PROGRESS") {
+        selectedText = logic.normalizeSelectedText(message.originalText || selectedText);
+        if (typeof message.text === "string" && message.text) {
+          showPopup(message.text, false, { streaming: true });
+        }
+        sendResponse?.({ ok: true });
+        return true;
+      }
+
       if (message?.type !== "SHOW_TRANSLATION_RESULT") {
         return false;
       }
@@ -97,6 +108,11 @@
       const requestId = startPendingRequest();
       showPopup("Translating...", false, { loading: true });
 
+      if (typeof chrome.runtime.connect === "function") {
+        streamTranslation(requestId);
+        return;
+      }
+
       chrome.runtime.sendMessage(logic.buildTranslateMessage(selectedText), (response) => {
         if (requestId !== requestSerial) {
           return;
@@ -120,17 +136,89 @@
       });
     }
 
-    function showPopup(text, isError = false, { loading = false } = {}) {
+    function streamTranslation(requestId) {
+      closePort();
+      let port;
+      try {
+        port = chrome.runtime.connect({ name: TRANSLATE_PORT_NAME });
+      } catch {
+        showPopup("Native translator bridge is unavailable.", true);
+        showDiagnostic("NATIVE_HOST_UNAVAILABLE");
+        return;
+      }
+      activePort = port;
+      let finished = false;
+
+      port.onMessage.addListener((message) => {
+        if (requestId !== requestSerial) {
+          return;
+        }
+        if (message?.type === "partial" && typeof message.text === "string" && message.text) {
+          showPopup(message.text, false, { streaming: true });
+          return;
+        }
+        if (message?.type !== "result") {
+          return;
+        }
+
+        finished = true;
+        cancelPendingTimer();
+        closePort(port);
+        const response = message.result;
+        if (response?.ok) {
+          showPopup(response.translation || "");
+          return;
+        }
+        showPopup(response?.message || "Translation failed.", true);
+        showDiagnostic(response?.errorCode);
+      });
+
+      port.onDisconnect.addListener(() => {
+        if (activePort === port) {
+          activePort = null;
+        }
+        if (finished || requestId !== requestSerial) {
+          return;
+        }
+        cancelPendingTimer();
+        showPopup("Native translator bridge is unavailable.", true);
+        showDiagnostic("NATIVE_HOST_UNAVAILABLE");
+      });
+
+      port.postMessage(logic.buildTranslateMessage(selectedText));
+    }
+
+    function closePort(port = activePort) {
+      if (!port) {
+        return;
+      }
+      if (activePort === port) {
+        activePort = null;
+      }
+      try {
+        port.disconnect();
+      } catch {
+        // Already disconnected.
+      }
+    }
+
+    function showPopup(text, isError = false, { loading = false, streaming = false } = {}) {
       ensurePopup();
 
       elements.original.textContent = selectedText;
       elements.result.textContent = text;
-      elements.result.dataset.state = loading ? "loading" : isError ? "error" : "ok";
+      elements.result.dataset.state = loading
+        ? "loading"
+        : streaming
+          ? "streaming"
+          : isError
+            ? "error"
+            : "ok";
       if (elements.diagnostic) {
         elements.diagnostic.textContent = "";
         elements.diagnostic.hidden = true;
       }
-      elements.copyButton.disabled = loading || isError;
+      elements.copyButton.disabled = loading || streaming || isError;
 
       const anchor = getPopupAnchorRect();
       elements.popup.style.left = `${Math.max(8, anchor?.left || 8)}px`;
@@ -276,6 +364,7 @@
       const requestId = requestSerial;
       pendingUiTimer = window.setTimeout(() => {
         if (requestId === requestSerial) {
+          closePort();
           showPopup("Translation timed out.", true);
         }
       }, translateTimeoutMs);
@@ -285,6 +374,8 @@
     function cancelPendingRequest() {
       requestSerial += 1;
       cancelPendingTimer();
+      // Closing the port cancels the native host and its CLI process.
+      closePort();
     }
 
     function cancelPendingTimer() {
@@ -398,6 +489,19 @@
 
       .selection-translator-result[data-state="loading"] {
         color: #111827;
+      }
+
+      .selection-translator-result[data-state="streaming"]::after {
+        content: "▍";
+        margin-left: 2px;
+        color: #0f766e;
+        animation: selection-translator-blink 1s steps(2, start) infinite;
+      }
+
+      @keyframes selection-translator-blink {
+        to {
+          visibility: hidden;
+        }
       }
 
       .selection-translator-diagnostic {

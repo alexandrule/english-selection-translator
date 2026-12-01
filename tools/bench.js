@@ -5,6 +5,7 @@
 //   npm run bench -- claude haiku:low sonnet:low # specific model:effort pairs
 //   npm run bench -- codex :minimal :low         # empty model = CLI default model
 //   RUNS=5 npm run bench -- claude               # runs per setting (default 3)
+//   STREAM=0 npm run bench -- claude             # one-shot (non-streaming) requests
 //
 // "default" (or an empty value) means no flag is passed, so the CLI's own default is used.
 import { sendToNativeHost } from "./native-client.js";
@@ -24,6 +25,7 @@ if (!DEFAULT_CONFIGS[provider]) {
 const configs = process.argv.length > 3 ? process.argv.slice(3) : DEFAULT_CONFIGS[provider];
 const runs = Math.max(1, Number.parseInt(process.env.RUNS || "3", 10) || 3);
 const text = process.env.TEXT || SAMPLE_TEXT;
+const stream = process.env.STREAM !== "0";
 
 function parseConfig(config) {
   const [model = "", effort = ""] = config.split(":");
@@ -39,19 +41,21 @@ const summary = [];
 for (const config of configs) {
   const options = parseConfig(config);
   const times = [];
+  const firstTextTimes = [];
   let lastTranslation = "";
   let failure = "";
 
   process.stdout.write(`\n${provider} ${label(options)}\n`);
   for (let run = 1; run <= runs; run += 1) {
     try {
-      const { elapsedMs, response } = await sendToNativeHost({
+      const { elapsedMs, firstPartialMs, response } = await sendToNativeHost({
         id: `bench-${Date.now()}`,
         action: "translate",
         provider,
         text,
         sourceLang: "en",
         targetLang: "ro",
+        stream,
         ...(options.model ? { model: options.model } : {}),
         ...(options.effort ? { effort: options.effort } : {})
       });
@@ -61,8 +65,12 @@ for (const config of configs) {
         break;
       }
       times.push(elapsedMs);
+      if (firstPartialMs !== null) {
+        firstTextTimes.push(firstPartialMs);
+      }
       lastTranslation = response.translation;
-      process.stdout.write(`  run ${run}: ${elapsedMs} ms\n`);
+      const firstText = firstPartialMs === null ? "" : `first text ${firstPartialMs} ms, `;
+      process.stdout.write(`  run ${run}: ${firstText}done ${elapsedMs} ms\n`);
     } catch (error) {
       failure = error.message;
       process.stdout.write(`  run ${run}: failed (${failure})\n`);
@@ -73,14 +81,22 @@ for (const config of configs) {
   if (lastTranslation) {
     process.stdout.write(`  output: ${lastTranslation}\n`);
   }
-  const sorted = [...times].sort((a, b) => a - b);
   summary.push({
     setting: label(options),
-    medianMs: sorted.length ? sorted[Math.floor(sorted.length / 2)] : null,
-    minMs: sorted[0] ?? null,
+    firstTextMedianMs: median(firstTextTimes),
+    doneMedianMs: median(times),
+    doneMinMs: times.length ? Math.min(...times) : null,
     failure: failure || undefined
   });
 }
 
 process.stdout.write("\nSummary\n");
 console.table(summary);
+
+function median(values) {
+  if (!values.length) {
+    return null;
+  }
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+}
