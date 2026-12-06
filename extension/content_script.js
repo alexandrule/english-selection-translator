@@ -36,5 +36,8 @@
   document.addEventListener("keyup", ui.handleKeyUp);
   document.addEventListener("selectionchange", ui.scheduleSelectionCheck);
   document.addEventListener("mousedown", ui.handleDocumentMouseDown);
+  // Capture also sees scrolling inside nested containers.
+  document.addEventListener("scroll", ui.handleScroll, { capture: true, passive: true });
+  window.addEventListener("resize", ui.handleResize);
   chrome.runtime.onMessage.addListener(ui.handleRuntimeMessage);
 })();

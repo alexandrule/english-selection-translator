@@ -249,6 +249,126 @@ test("context menu progress messages show streaming text", async () => {
   assert.equal(ui.elements.popup.hidden, false);
 });
 
+test("button sits clear of the selection and inside the viewport", async () => {
+  const { ui, window } = await createPlacedUi();
+
+  window.rect = fakeRect(500, 300, 60, 20);
+  ui.updateSelectionUi();
+  assert.ok(px(ui.elements.button.style.top) + 60 <= 300);
+
+  window.rect = fakeRect(740, 10, 55, 20);
+  ui.updateSelectionUi();
+  assert.ok(px(ui.elements.button.style.left) + 68 <= 800);
+  assert.ok(px(ui.elements.button.style.top) >= 30);
+});
+
+test("popup stays inside the viewport and flips above when there is no room below", async () => {
+  const { ui, window } = await createPlacedUi();
+
+  window.rect = fakeRect(700, 500, 60, 20);
+  ui.updateSelectionUi();
+  ui.showPopup("câștiguri");
+
+  assert.equal(px(ui.elements.popup.style.left), 800 - 400 - 8);
+  assert.equal(px(ui.elements.popup.style.top), 500 - 8 - 200);
+  assert.equal(ui.elements.button.hidden, true);
+});
+
+test("popup follows the selected text when the page scrolls", async () => {
+  const { ui, window } = await createPlacedUi();
+
+  window.rect = fakeRect(100, 200, 60, 20);
+  ui.updateSelectionUi();
+  ui.showPopup("câștiguri");
+  assert.equal(px(ui.elements.popup.style.top), 228);
+
+  window.rect = fakeRect(100, -50, 60, 20);
+  ui.handleScroll();
+  assert.equal(px(ui.elements.popup.style.top), -22);
+});
+
+test("selecting text inside the popup keeps it open", async () => {
+  const { ui, window } = await createPlacedUi();
+
+  ui.updateSelectionUi();
+  ui.showPopup("câștiguri");
+  const mousedown = createFakeEvent("mousedown", ui.elements.result);
+  ui.elements.result.dispatchEvent(mousedown);
+  window.text = "";
+  ui.updateSelectionUi();
+
+  assert.equal(mousedown.defaultPrevented, false);
+  assert.equal(ui.elements.popup.hidden, false);
+
+  ui.handleDocumentMouseDown(createFakeEvent("mousedown", new FakeElement("p")));
+  assert.equal(ui.elements.popup.hidden, true);
+});
+
+test("context menu shows loading and stays closed once dismissed", async () => {
+  const { ui } = await createPlacedUi();
+  const send = (message) => ui.handleRuntimeMessage(
+    { originalText: "gains", requestId: "ctx-1", ...message },
+    {},
+    () => {}
+  );
+
+  send({ type: "SHOW_TRANSLATION_LOADING" });
+  assert.equal(ui.elements.result.dataset.state, "loading");
+  assert.equal(ui.elements.popup.hidden, false);
+
+  ui.hidePopup();
+  send({ type: "SHOW_TRANSLATION_PROGRESS", text: "câști" });
+  send({ type: "SHOW_TRANSLATION_RESULT", result: { ok: true, translation: "câștiguri" } });
+  assert.equal(ui.elements.popup.hidden, true);
+});
+
+// An 800x600 viewport with a 400x200 popup.
+async function createPlacedUi() {
+  const { SelectionTranslatorContentLogic, SelectionTranslatorContentUi } = await loadUi();
+  const window = {
+    innerWidth: 800,
+    innerHeight: 600,
+    text: "gains",
+    rect: fakeRect(100, 200, 60, 20),
+    setTimeout,
+    clearTimeout,
+    requestAnimationFrame(callback) {
+      callback();
+      return null;
+    },
+    getSelection: () => ({
+      rangeCount: 1,
+      toString: () => window.text,
+      getRangeAt: () => ({ getBoundingClientRect: () => window.rect })
+    })
+  };
+  const document = new FakeDocument();
+  const createElement = document.createElement;
+  document.createElement = (tagName) => {
+    const element = createElement(tagName);
+    if (tagName === "section") {
+      element.getBoundingClientRect = () => ({ width: 400, height: 200 });
+    }
+    return element;
+  };
+  const ui = SelectionTranslatorContentUi.createSelectionTranslatorUi({
+    document,
+    window,
+    chrome: createFakeChrome(),
+    logic: SelectionTranslatorContentLogic,
+    translateTimeoutMs: 200
+  });
+  return { ui, window };
+}
+
+function fakeRect(left, top, width, height) {
+  return { left, top, width, height, right: left + width, bottom: top + height };
+}
+
+function px(value) {
+  return Number.parseFloat(value);
+}
+
 function createFakeStreamingChrome() {
   const ports = [];
   return {

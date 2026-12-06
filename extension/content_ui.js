@@ -1,6 +1,10 @@
 (function attachSelectionTranslatorContentUi(root) {
   const UI_TIMEOUT_MS = 125_000;
   const TRANSLATE_PORT_NAME = "translate-selection";
+  const VIEWPORT_MARGIN = 8;
+  const ANCHOR_GAP = 8;
+  const BUTTON_WIDTH = 68;
+  const BUTTON_HEIGHT = 60;
 
   function createSelectionTranslatorUi({
     document,
@@ -16,21 +20,46 @@
     let requestSerial = 0;
     let pendingUiTimer;
     let activePort = null;
+    // Context menu request this page is still showing; others are ignored.
+    let contextRequestId = null;
+    // The selected page range, kept so the UI can follow it while scrolling.
+    let anchorRange = null;
+    let popupSide = null;
+    // Page selection when the popup opened.
+    let popupPageText = "";
+    // True after a mousedown in the popup: the document selection may now be
+    // inside the popup and says nothing about the page.
+    let selectingInPopup = false;
+    let scrollFrame = null;
+    const offsets = new Map();
 
     function updateSelectionUi() {
-      selectedText = logic.getSelectedText(window);
-      if (!selectedText) {
+      if (selectingInPopup) {
+        return;
+      }
+
+      const pageText = logic.getSelectedText(window);
+      if (!pageText) {
         hideUi();
         return;
       }
 
-      const rect = getSelectionRect();
-      if (!rect) {
+      if (isPopupOpen()) {
+        if (pageText === popupPageText) {
+          return;
+        }
+        hidePopup();
+      }
+
+      selectedText = pageText;
+      anchorRange = getSelectionRange();
+      if (!anchorRange) {
+        // Text fields have no selection rectangle to attach the button to.
         hideUi();
         return;
       }
 
-      showButton(rect);
+      showButton();
     }
 
     function scheduleSelectionCheck() {
@@ -52,6 +81,27 @@
     }
 
     function handleRuntimeMessage(message, _sender, sendResponse) {
+      if (message?.type === "SHOW_TRANSLATION_LOADING") {
+        selectedText = logic.normalizeSelectedText(message.originalText || selectedText);
+        closePort();
+        startPendingRequest();
+        contextRequestId = message.requestId ?? null;
+        showPopup("Translating...", false, { loading: true });
+        sendResponse?.({ ok: true });
+        return true;
+      }
+
+      if (
+        (message?.type === "SHOW_TRANSLATION_PROGRESS" ||
+          message?.type === "SHOW_TRANSLATION_RESULT") &&
+        message.requestId !== undefined &&
+        message.requestId !== contextRequestId
+      ) {
+        // The popup was closed or reused for another translation.
+        sendResponse?.({ ok: true });
+        return true;
+      }
+
       if (message?.type === "SHOW_TRANSLATION_PROGRESS") {
         selectedText = logic.normalizeSelectedText(message.originalText || selectedText);
         if (typeof message.text === "string" && message.text) {
@@ -77,24 +127,135 @@
       return true;
     }
 
-    function getSelectionRect() {
+    function getSelectionRange() {
       const selection = window.getSelection();
       if (!selection || selection.rangeCount === 0) {
         return null;
       }
       const range = selection.getRangeAt(0);
-      const rect = range.getBoundingClientRect();
+      return getRangeRect(range) ? range.cloneRange?.() || range : null;
+    }
+
+    function getRangeRect(range) {
+      const rect = range?.getBoundingClientRect();
       if (!rect || (rect.width === 0 && rect.height === 0)) {
         return null;
       }
       return rect;
     }
 
-    function showButton(rect) {
+    // The host covers the viewport without scrollbars.
+    function getViewport() {
+      const rect = host?.getBoundingClientRect?.();
+      return {
+        width: rect?.width || window.innerWidth || Infinity,
+        height: rect?.height || window.innerHeight || Infinity
+      };
+    }
+
+    function showButton() {
       ensureButton();
-      elements.button.style.left = `${Math.max(8, rect.right - 36)}px`;
-      elements.button.style.top = `${Math.max(8, rect.top - 40)}px`;
       elements.button.hidden = false;
+      placeButton();
+    }
+
+    function placeButton() {
+      const rect = getRangeRect(anchorRange);
+      if (!rect) {
+        return;
+      }
+      const viewport = getViewport();
+      const above = rect.top - ANCHOR_GAP - BUTTON_HEIGHT;
+      const top = above >= VIEWPORT_MARGIN ? above : rect.bottom + ANCHOR_GAP;
+      moveTo(
+        elements.button,
+        rect,
+        clamp(rect.right - BUTTON_WIDTH / 2, viewport.width - BUTTON_WIDTH),
+        clamp(top, viewport.height - BUTTON_HEIGHT)
+      );
+    }
+
+    function placePopup() {
+      const rect = getRangeRect(anchorRange);
+      if (!rect && offsets.has(elements.popup)) {
+        // The page removed the selected text: stay where we are.
+        return;
+      }
+      const viewport = getViewport();
+      const size = elements.popup.getBoundingClientRect?.() || { width: 0, height: 0 };
+      const anchor = rect || { left: 0, top: 0, bottom: 0 };
+      const positions = {
+        below: anchor.bottom + ANCHOR_GAP,
+        above: anchor.top - ANCHOR_GAP - size.height
+      };
+      const fits = {
+        below: positions.below + size.height <= viewport.height - VIEWPORT_MARGIN,
+        above: positions.above >= VIEWPORT_MARGIN
+      };
+      // Keep the current side while it fits, so streamed text does not make
+      // the popup jump back and forth.
+      if (!popupSide || !fits[popupSide]) {
+        popupSide = fits.below ? "below" : fits.above ? "above" : popupSide || "below";
+      }
+
+      const anchorVisible = anchor.bottom >= 0 && anchor.top <= viewport.height;
+      const top = positions[popupSide];
+      moveTo(
+        elements.popup,
+        anchor,
+        clamp(anchor.left, viewport.width - size.width),
+        // Text scrolled out of view takes the popup with it.
+        anchorVisible ? clamp(top, viewport.height - size.height) : top
+      );
+    }
+
+    function clamp(value, max) {
+      return Math.max(VIEWPORT_MARGIN, Math.min(value, max - VIEWPORT_MARGIN));
+    }
+
+    function moveTo(element, anchor, left, top) {
+      element.style.left = `${left}px`;
+      element.style.top = `${top}px`;
+      offsets.set(element, { left: left - anchor.left, top: top - anchor.top });
+    }
+
+    // Moves the UI together with the selected text.
+    function followAnchor() {
+      const rect = getRangeRect(anchorRange);
+      if (!rect) {
+        return;
+      }
+      for (const [element, offset] of offsets) {
+        element.style.left = `${rect.left + offset.left}px`;
+        element.style.top = `${rect.top + offset.top}px`;
+      }
+    }
+
+    function handleScroll() {
+      if (scrollFrame !== null || (!isPopupOpen() && !isButtonVisible())) {
+        return;
+      }
+      scrollFrame = window.requestAnimationFrame(() => {
+        scrollFrame = null;
+        followAnchor();
+      });
+    }
+
+    function handleResize() {
+      if (isPopupOpen()) {
+        placePopup();
+      }
+      if (isButtonVisible()) {
+        placeButton();
+      }
+    }
+
+    function isPopupOpen() {
+      return Boolean(elements.popup && !elements.popup.hidden);
+    }
+
+    function isButtonVisible() {
+      return Boolean(elements.button && !elements.button.hidden);
     }
 
     function translateSelection(event) {
@@ -106,6 +267,7 @@
       }
 
       const requestId = startPendingRequest();
+      contextRequestId = null;
       showPopup("Translating...", false, { loading: true });
 
       if (typeof chrome.runtime.connect === "function") {
@@ -204,6 +366,9 @@
 
     function showPopup(text, isError = false, { loading = false, streaming = false } = {}) {
       ensurePopup();
+      if (!isPopupOpen()) {
+        openPopup();
+      }
 
       elements.original.textContent = selectedText;
       elements.result.textContent = text;
@@ -219,11 +384,18 @@
         elements.diagnostic.hidden = true;
       }
       elements.copyButton.disabled = loading || streaming || isError;
+      placePopup();
+    }
 
-      const anchor = getPopupAnchorRect();
-      elements.popup.style.left = `${Math.max(8, anchor?.left || 8)}px`;
-      elements.popup.style.top = `${Math.max(8, (anchor?.bottom || 8) + 8)}px`;
+    function openPopup() {
+      anchorRange = getSelectionRange() || (isButtonVisible() ? anchorRange : null);
+      popupPageText = logic.getSelectedText(window);
+      popupSide = null;
+      offsets.delete(elements.popup);
       elements.popup.hidden = false;
+      if (elements.button) {
+        elements.button.hidden = true;
+      }
     }
 
     function handlePopupClick(event) {
@@ -238,6 +410,7 @@
       const action = actionButton.dataset.action;
       if (action === "close") {
         hidePopup();
+        scheduleSelectionCheck();
         return;
       }
       if (action === "copy" && !actionButton.disabled) {
@@ -292,6 +465,7 @@
       const rootNode = ensureRoot();
       const popup = document.createElement("section");
       popup.className = "selection-translator-popup";
+      popup.hidden = true;
 
       const original = document.createElement("div");
       original.className = "selection-translator-original";
@@ -322,9 +496,11 @@
       popup.append(original, result, diagnostic, actions);
       popup.addEventListener("mousedown", (event) => {
         if (event.target.closest?.("[data-action]")) {
+          // Keep the current selection when a button is pressed.
+          event.preventDefault();
           return;
         }
-        event.preventDefault();
+        selectingInPopup = true;
       });
       popup.addEventListener("click", handlePopupClick, true);
       rootNode.append(popup);
@@ -344,13 +520,7 @@
 
       elements.diagnostic.textContent = `Code: ${errorCode}`;
       elements.diagnostic.hidden = false;
-    }
-
-    function getPopupAnchorRect() {
-      if (elements.button && !elements.button.hidden) {
-        return elements.button.getBoundingClientRect?.();
-      }
-      return getSelectionRect();
+      placePopup();
     }
 
     function eventTargetsUi(event) {
@@ -394,6 +564,8 @@
 
     function hidePopup() {
       cancelPendingRequest();
+      contextRequestId = null;
+      selectingInPopup = false;
       if (elements.popup) {
         elements.popup.hidden = true;
       }
@@ -403,7 +575,9 @@
       elements,
       handleDocumentMouseDown,
       handleKeyUp,
+      handleResize,
       handleRuntimeMessage,
+      handleScroll,
       hidePopup,
       hideUi,
       scheduleSelectionCheck,
@@ -414,24 +588,24 @@
 
   function styles() {
     return `
-      :host {
-        all: initial;
-        color-scheme: light;
-        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        letter-spacing: 0;
-      }
-
       *, *::before, *::after {
         box-sizing: border-box;
         font-family: inherit;
         letter-spacing: 0;
       }
 
+      /* Not on :host, where the inline "all: initial" would override it. */
+      .selection-translator-button,
+      .selection-translator-popup {
+        color-scheme: light;
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+
       .selection-translator-button {
         position: fixed;
-        width: 68px;
-        min-width: 68px;
-        height: 60px;
+        width: ${BUTTON_WIDTH}px;
+        min-width: ${BUTTON_WIDTH}px;
+        height: ${BUTTON_HEIGHT}px;
         border: 1px solid #0f766e;
         border-radius: 12px;
         background: #0f766e;
@@ -451,8 +625,11 @@
 
       .selection-translator-popup {
         position: fixed;
+        display: flex;
+        flex-direction: column;
         width: min(720px, calc(100vw - 16px));
         max-width: calc(100vw - 16px);
+        max-height: max(60vh, min(320px, calc(100vh - 16px)));
         border: 1px solid #cbd5e1;
         border-radius: 8px;
         background: #ffffff;
@@ -463,19 +640,30 @@
         z-index: 2147483647;
       }
 
+      .selection-translator-popup[hidden] {
+        display: none;
+      }
+
       .selection-translator-original {
+        flex: none;
         padding: 14px 24px;
         border-bottom: 1px solid #e2e8f0;
         background: #f8fafc;
         color: #374151;
         font-size: 20px;
         line-height: 1.4;
-        max-height: 90px;
+        max-height: min(90px, 25vh);
         overflow: auto;
+        overscroll-behavior: contain;
       }
 
       .selection-translator-result {
-        min-height: 92px;
+        flex: 0 1 auto;
+        min-height: min(92px, 20vh);
+        overflow: auto;
+        overscroll-behavior: contain;
+        cursor: text;
+        user-select: text;
         padding: 24px;
         color: #0f172a;
         font-size: 30px;
@@ -505,6 +693,7 @@
       }
 
       .selection-translator-diagnostic {
+        flex: none;
         padding: 0 24px 18px;
         color: #64748b;
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
@@ -514,6 +703,7 @@
       }
 
       .selection-translator-actions {
+        flex: none;
         display: flex;
         justify-content: flex-end;
         gap: 14px;

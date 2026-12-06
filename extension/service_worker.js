@@ -218,15 +218,13 @@ async function translateContextSelection(info, tab) {
       cache: translationCache,
       connectNative,
       sendNativeMessage,
-      sendTabMessage(tabId, message) {
-        return chrome.tabs.sendMessage(tabId, message);
-      }
+      sendTabMessage
     });
     logTranslationResult("context-menu", provider, startedAt, result.result || result);
   } catch (error) {
     console.error("[RO Translator] context menu translation failed", error);
     if (tab?.id !== undefined) {
-      await chrome.tabs.sendMessage(tab.id, {
+      await sendTabMessage(tab.id, {
         type: "SHOW_TRANSLATION_RESULT",
         originalText: info.selectionText || "",
         result: {
@@ -234,9 +232,16 @@ async function translateContextSelection(info, tab) {
           errorCode: "SERVICE_WORKER_ERROR",
           message: "Translator worker failed."
         }
-      });
+      }, info.frameId);
     }
   }
+}
+
+function sendTabMessage(tabId, message, frameId) {
+  // Without a frameId Chrome delivers the message to every frame in the tab.
+  return Number.isInteger(frameId)
+    ? chrome.tabs.sendMessage(tabId, message, { frameId })
+    : chrome.tabs.sendMessage(tabId, message);
 }
 
 function getSettings() {
