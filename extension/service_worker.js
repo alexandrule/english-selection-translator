@@ -22,10 +22,24 @@ const translationCache = createTranslationCache({
 
 const vocabulary = createVocabularyStore();
 
+const LEARN_PAGE = "learn.html";
+const DUE_ALARM = "words-due";
+let badgeUpdate = Promise.resolve();
+
 installContextMenu();
 
 chrome.runtime.onInstalled.addListener(installContextMenu);
 chrome.runtime.onStartup?.addListener(installContextMenu);
+
+// Runs whenever the worker starts, including browser startup.
+updateBadge();
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === DUE_ALARM) {
+    updateBadge();
+  }
+});
+
+chrome.action.onClicked.addListener(openLearnPage);
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "PING_TRANSLATOR_WORKER") {
@@ -40,12 +54,20 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message?.type === "SAVE_WORD") {
     vocabulary.save(message)
-      .then(({ status }) => sendResponse({ ok: true, status }))
+      .then(({ status }) => {
+        sendResponse({ ok: true, status });
+        updateBadge();
+      })
       .catch((error) => {
         console.error("[RO Translator] could not save word", error);
         sendResponse({ ok: false, errorCode: error?.code || "SAVE_FAILED" });
       });
     return true;
+  }
+
+  if (message?.type === "VOCABULARY_CHANGED") {
+    updateBadge();
+    return false;
   }
 
   if (message?.type === "CLEAR_TRANSLATION_CACHE") {
@@ -161,6 +183,37 @@ function installContextMenu() {
     void chrome.runtime.lastError;
     chrome.contextMenus.create(createContextMenuProperties());
   });
+}
+
+// Shows how many words are due and wakes up again when the next one is.
+function updateBadge() {
+  badgeUpdate = badgeUpdate.then(async () => {
+    const { due, nextDueAt } = await vocabulary.getDueSummary();
+    await chrome.action.setBadgeBackgroundColor({ color: "#0f766e" });
+    await chrome.action.setBadgeTextColor?.({ color: "#ffffff" });
+    await chrome.action.setBadgeText({ text: due > 999 ? "999+" : due ? String(due) : "" });
+    if (nextDueAt === null) {
+      await chrome.alarms.clear(DUE_ALARM);
+    } else {
+      await chrome.alarms.create(DUE_ALARM, { when: nextDueAt });
+    }
+  }).catch((error) => {
+    console.error("[RO Translator] could not update the badge", error);
+  });
+}
+
+async function openLearnPage() {
+  const url = chrome.runtime.getURL(LEARN_PAGE);
+  const [open] = await chrome.runtime.getContexts?.({
+    contextTypes: ["TAB"],
+    documentUrls: [url]
+  }) || [];
+  if (open) {
+    await chrome.tabs.update(open.tabId, { active: true });
+    await chrome.windows.update(open.windowId, { focused: true });
+    return;
+  }
+  await chrome.tabs.create({ url });
 }
 
 async function runDiagnostic(message) {
