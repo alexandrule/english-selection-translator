@@ -280,6 +280,21 @@ export async function translateContextMenuSelection(info, tab, {
     ? info.selectionText.trim()
     : "";
   const canShow = tab?.id !== undefined && typeof sendTabMessage === "function";
+  const requestId = idFactory();
+  // Only the frame that holds the selection shows the popup.
+  const showInPage = (message) => sendTabMessage(
+    tab.id,
+    { ...message, requestId, originalText },
+    info.frameId
+  );
+  const showProgress = (message) => {
+    Promise.resolve(showInPage(message)).catch(() => {});
+  };
+
+  if (canShow) {
+    showProgress({ type: "SHOW_TRANSLATION_LOADING" });
+  }
+
   const result = await translateSelectionStreaming(
     {
       type: "TRANSLATE_SELECTION",
@@ -294,23 +309,13 @@ export async function translateContextMenuSelection(info, tab, {
       connectNative,
       sendNativeMessage,
       onPartial: canShow
-        ? (text) => {
-          Promise.resolve(sendTabMessage(tab.id, {
-            type: "SHOW_TRANSLATION_PROGRESS",
-            originalText,
-            text
-          })).catch(() => {});
-        }
+        ? (text) => showProgress({ type: "SHOW_TRANSLATION_PROGRESS", text })
         : undefined
     }
   );
 
-  if (tab?.id !== undefined && typeof sendTabMessage === "function") {
-    await sendTabMessage(tab.id, {
-      type: "SHOW_TRANSLATION_RESULT",
-      originalText,
-      result
-    });
+  if (canShow) {
+    await showInPage({ type: "SHOW_TRANSLATION_RESULT", result });
   }
 
   return {

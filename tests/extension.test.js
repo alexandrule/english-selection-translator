@@ -140,6 +140,7 @@ test("context menu selection is translated and shown in the page", async () => {
     {
       menuItemId: CONTEXT_MENU_ID,
       selectionText: "dropouts",
+      frameId: 3,
       pageUrl: "https://private.example/page"
     },
     { id: 42 },
@@ -154,8 +155,8 @@ test("context menu selection is translated and shown in the page", async () => {
           translation: "abandonuri"
         };
       },
-      sendTabMessage: async (tabId, message) => {
-        tabMessages.push({ tabId, message });
+      sendTabMessage: async (tabId, message, frameId) => {
+        tabMessages.push({ tabId, message, frameId });
       }
     }
   );
@@ -167,8 +168,19 @@ test("context menu selection is translated and shown in the page", async () => {
   assert.deepEqual(tabMessages, [
     {
       tabId: 42,
+      frameId: 3,
+      message: {
+        type: "SHOW_TRANSLATION_LOADING",
+        requestId: "ctx-1",
+        originalText: "dropouts"
+      }
+    },
+    {
+      tabId: 42,
+      frameId: 3,
       message: {
         type: "SHOW_TRANSLATION_RESULT",
+        requestId: "ctx-1",
         originalText: "dropouts",
         result: {
           ok: true,

@@ -546,9 +546,10 @@ test("context menu streams progress to the page before the final result", async 
   await pending;
 
   assert.deepEqual(tabMessages.map((entry) => entry.message.type), [
+    "SHOW_TRANSLATION_LOADING",
     "SHOW_TRANSLATION_PROGRESS",
     "SHOW_TRANSLATION_RESULT"
   ]);
-  assert.equal(tabMessages[0].message.text, "câști");
-  assert.equal(tabMessages[1].message.result.translation, "câștiguri");
+  assert.equal(tabMessages[1].message.text, "câști");
+  assert.equal(tabMessages[2].message.result.translation, "câștiguri");
 });
