@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "English to Romanian Selection Translator",
   "short_name": "RO Translator",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Translate selected English text to Romanian with a local native bridge.",
   "permissions": [
     "alarms",

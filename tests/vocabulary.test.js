@@ -185,6 +185,92 @@ test("finds a saved word and knows its sentences", async () => {
   assert.equal(await store.find({ word: "one two three four five six" }), null);
 });
 
+const gainDetails = {
+  baseForm: "gain",
+  forms: ["gain", "gains", "gained", "gaining"],
+  partOfSpeech: "noun",
+  meaning: "câștig",
+  example: "It was a small gain.",
+  exampleTranslation: "A fost un câștig mic."
+};
+
+test("details let other forms find the saved word", async () => {
+  const store = createStore();
+  const { word, context } = await store.save({
+    word: "gain",
+    translation: "câștig",
+    sentence: "A gain."
+  });
+  assert.equal(await store.find({ word: "gained" }), null);
+  const detailed = await store.setDetails(word.id, context, gainDetails);
+  assert.equal(detailed.updatedAt, word.updatedAt);
+
+  const found = await store.find({ word: "Gained" });
+  assert.equal(found.exact, false);
+  assert.equal(found.word.word, "gain");
+  assert.equal((await store.find({ word: "gain" })).exact, true);
+
+  const gained = { word: "gained", translation: "a câștigat", sentence: "She gained time." };
+  const merged = await store.save({ ...gained, wordId: word.id });
+  assert.equal(merged.status, "updated");
+  assert.equal(merged.word.word, "gain");
+  assert.equal(merged.word.contexts[1].text, "gained");
+
+  assert.equal((await store.save(gained)).status, "added");
+  assert.equal((await store.find({ word: "gained" })).exact, true);
+});
+
+test("import brings details to a sentence that has none", async () => {
+  const source = createStore();
+  const saved = await source.save(former);
+  await source.setDetails(saved.word.id, saved.context, { ...gainDetails, baseForm: "former" });
+  const data = JSON.parse(JSON.stringify(await source.exportData()));
+
+  const target = createStore();
+  await target.save(former);
+  assert.equal((await target.importData(data)).updated, 1);
+  assert.equal((await target.list())[0].contexts[0].details.baseForm, "former");
+
+  data.words[0].contexts[0].details = { baseForm: 5 };
+  const fresh = createStore();
+  await fresh.importData(data);
+  assert.equal((await fresh.list())[0].contexts[0].details, null);
+});
+
+test("upgrading from version 2 keeps review progress", async () => {
+  const indexedDB = new IDBFactory();
+  await new Promise((resolve) => {
+    const request = indexedDB.open("vocabulary", 2);
+    request.onupgradeneeded = () => {
+      const words = request.result.createObjectStore("words", { keyPath: "id" });
+      words.createIndex("normalized", "normalized", { unique: true });
+      words.createIndex("createdAt", "createdAt");
+      words.createIndex("dueAt", "dueAt");
+      request.result.createObjectStore("reviews", { autoIncrement: true })
+        .createIndex("wordId", "wordId");
+      words.add({
+        id: "old",
+        word: "former",
+        normalized: "former",
+        translation: "fost",
+        contexts: [{ sentence: "A former boss.", url: "", title: "", translation: "fost", savedAt: 5 }],
+        card: { due: 900, reps: 3 },
+        dueAt: 900,
+        createdAt: 5,
+        updatedAt: 5
+      });
+    };
+    request.onsuccess = () => {
+      request.result.close();
+      resolve();
+    };
+  });
+  const [word] = await createStore(indexedDB).listByDue();
+  assert.equal(word.dueAt, 900);
+  assert.equal(word.card.reps, 3);
+  assert.deepEqual(word.forms, ["former"]);
+});
+
 test("edits a word and refuses to turn it into another saved word", async () => {
   const store = createStore();
   const { word } = await store.save(former);

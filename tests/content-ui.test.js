@@ -400,6 +400,31 @@ test("the popup says a word is already saved before the translation arrives", as
   assert.equal(ui.elements.saveButton.disabled, true);
 });
 
+test("another form of a saved word can be added or saved separately", async () => {
+  const { ui, chrome } = await createPlacedUi();
+  const saves = [];
+  chrome.runtime.sendMessage = (message, callback) => {
+    if (message.type === "SAVE_WORD") {
+      saves.push({ message, callback });
+      return;
+    }
+    callback({
+      ok: true,
+      saved: { id: "w1", word: "gain", exact: false, translation: "câștig", due: "New", hasSentence: false }
+    });
+  };
+
+  ui.updateSelectionUi();
+  ui.showPopup("câștiguri");
+  assert.equal(ui.elements.savedNote.textContent, "Already saved as gain · câștig · New");
+  assert.equal(ui.elements.saveNewButton.hidden, false);
+
+  ui.elements.saveNewButton.dispatchEvent(createFakeEvent("click", ui.elements.saveNewButton));
+  assert.equal(saves[0].message.wordId, undefined);
+  saves[0].callback({ ok: true, status: "added" });
+  assert.equal(ui.elements.saveNewButton.textContent, "Saved");
+});
+
 test("a late lookup does not mark a reopened popup", async () => {
   const { ui, window, chrome } = await createPlacedUi();
   const lookups = [];

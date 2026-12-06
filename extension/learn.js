@@ -1,7 +1,9 @@
 import {
   filterWords,
   formatDue,
+  formatGrammar,
   formatInterval,
+  getMissingDetails,
   getOtherTranslations,
   pickContext,
   pickNext,
@@ -17,9 +19,22 @@ let words = [];
 let current = null;
 let isSaving = false;
 let editingId = null;
+let isAddingDetails = false;
 
 $("show-answer").addEventListener("click", showAnswer);
 $("search").addEventListener("input", renderWords);
+$("add-details").addEventListener("click", (event) => {
+  if (event.detail > 0) {
+    // After a mouse click, Space should reveal the card, not press this again.
+    $("add-details").blur();
+  }
+  if (isAddingDetails) {
+    isAddingDetails = false;
+    $("add-details").disabled = true;
+  } else {
+    addMissingDetails();
+  }
+});
 
 document.addEventListener("keydown", (event) => {
   const usesKeys = event.target.closest?.("input, button, a");
@@ -60,9 +75,60 @@ async function refresh() {
   if (!shown || shown.updatedAt !== current.updatedAt) {
     current = pickNext(words, Date.now());
     renderCard();
+  } else if (!isAnswerShown()) {
+    // Word details may have arrived since.
+    current = shown;
+    renderCard();
   }
   renderCounts();
-  renderWords();
+  renderDetailsTools();
+  if (!editingId) {
+    renderWords();
+  }
+}
+
+function renderDetailsTools() {
+  const missing = getMissingDetails(words).length;
+  $("details-tools").hidden = !missing && !$("details-status").textContent;
+  $("add-details").hidden = !missing && !isAddingDetails;
+  $("add-details").textContent = isAddingDetails
+    ? "Stop"
+    : `Add details to ${missing} sentence${missing === 1 ? "" : "s"}`;
+}
+
+// For words saved earlier, or whose details failed. One request at a time.
+async function addMissingDetails() {
+  const missing = getMissingDetails(words);
+  let added = 0;
+  let unreadable = 0;
+  let failure = "";
+  isAddingDetails = true;
+  for (const { id, context } of missing) {
+    if (!isAddingDetails) {
+      break;
+    }
+    $("details-status").textContent = `Adding ${added + unreadable + 1} of ${missing.length}...`;
+    renderDetailsTools();
+    const result = await chrome.runtime.sendMessage({ type: "EXPLAIN_WORD", id, context })
+      .catch((error) => ({ ok: false, message: error.message }));
+    if (result?.ok) {
+      added += 1;
+      await refresh();
+    } else if (["EXPLAIN_PARSE_FAILED", "WORD_NOT_FOUND"].includes(result?.errorCode)) {
+      // Only this word failed; the rest can still work.
+      unreadable += 1;
+    } else {
+      failure = result?.message || "Getting word details failed.";
+      break;
+    }
+  }
+  isAddingDetails = false;
+  $("add-details").disabled = false;
+  $("details-status").textContent = [
+    `Added ${added} of ${missing.length}.`,
+    failure
+  ].filter(Boolean).join(" ");
+  renderDetailsTools();
 }
 
 function renderCounts() {
@@ -89,7 +155,7 @@ function renderCard() {
   const context = pickContext(current);
   $("card-word").textContent = current.word;
   $("card-sentence").hidden = !context;
-  $("card-sentence").replaceChildren(...highlight(context?.sentence || "", current.word));
+  $("card-sentence").replaceChildren(...highlight(context?.sentence || "", context?.text || current.word));
   $("card-translation").textContent = current.translation;
 
   const others = getOtherTranslations(current);
@@ -97,11 +163,25 @@ function renderCard() {
   $("card-others").textContent = others.join(", ");
 
   const source = context || current.contexts.at(-1);
+  renderCardDetails(source?.details);
   $("card-source").hidden = !source?.url;
   $("card-source").textContent = source?.title || source?.url || "";
   if (source?.url) {
     $("card-source").href = source.url;
   }
+}
+
+function renderCardDetails(details) {
+  $("card-details").hidden = !details;
+  if (!details) {
+    return;
+  }
+  $("card-grammar").textContent = formatGrammar(current, details);
+  $("card-meaning").hidden =
+    details.meaning.toLowerCase() === current.translation.toLowerCase();
+  $("card-meaning").querySelector("strong").textContent = details.meaning;
+  $("card-example").textContent = details.example;
+  $("card-example-translation").textContent = details.exampleTranslation;
 }
 
 function isAnswerShown() {
@@ -172,10 +252,10 @@ function createWordRow(word) {
     createElement("span", { lang: "ro" }, word.translation)
   );
   text.append(title);
-  const sentence = word.contexts.findLast((context) => context.sentence)?.sentence;
-  if (sentence) {
+  const context = word.contexts.findLast((item) => item.sentence);
+  if (context) {
     const line = createElement("p", { className: "hint", lang: "en" });
-    line.append(...highlight(sentence, word.word));
+    line.append(...highlight(context.sentence, context.text || word.word));
     text.append(line);
   }
   text.append(createElement("p", { className: "hint" }, formatDue(word, Date.now())));

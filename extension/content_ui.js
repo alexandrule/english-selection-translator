@@ -422,6 +422,9 @@
     function resetSaveButton(disabled) {
       saveSerial += 1;
       elements.saveButton.hidden = !logic.canSaveWord?.(selectedText);
+      // Another form of the word may still deserve its own card: "left" and "leave".
+      elements.saveNewButton.hidden = !savedWord || savedWord.exact !== false;
+      setSaveButton("Save separately", disabled, elements.saveNewButton);
       if (!savedWord) {
         setSaveButton("Save", disabled);
       } else if (getSentenceToSave() && !savedWord.hasSentence) {
@@ -454,8 +457,11 @@
             return;
           }
           savedWord = response.saved;
+          const label = savedWord.exact === false
+            ? `Already saved as ${savedWord.word}`
+            : "Already saved";
           elements.savedNote.textContent =
-            `Already saved · ${savedWord.translation} · ${savedWord.due}`;
+            `${label} · ${savedWord.translation} · ${savedWord.due}`;
           elements.savedNote.hidden = false;
           // Leave the button alone once a save has started.
           if (elements.saveButton.textContent === "Save") {
@@ -468,12 +474,15 @@
       }
     }
 
-    function setSaveButton(label, disabled) {
-      elements.saveButton.textContent = label;
-      elements.saveButton.disabled = disabled;
+    function setSaveButton(label, disabled, button = elements.saveButton) {
+      button.textContent = label;
+      button.disabled = disabled;
     }
 
-    function saveWord() {
+    function saveWord(button) {
+      const isNew = button === elements.saveNewButton;
+      const otherButton = isNew ? elements.saveButton : elements.saveNewButton;
+      const otherWasDisabled = otherButton.disabled;
       saveSerial += 1;
       const serial = saveSerial;
       const finish = (response) => {
@@ -482,16 +491,19 @@
         }
         if (response?.ok) {
           const labels = { added: "Saved", updated: "Sentence added" };
-          setSaveButton(labels[response.status] || "Already saved", true);
+          setSaveButton(labels[response.status] || "Already saved", true, button);
         } else {
-          setSaveButton("Retry save", false);
+          setSaveButton("Retry save", false, button);
+          otherButton.disabled = otherWasDisabled;
         }
       };
 
-      setSaveButton("Saving...", true);
+      setSaveButton("Saving...", true, button);
+      otherButton.disabled = true;
       try {
         chrome.runtime.sendMessage({
           type: "SAVE_WORD",
+          ...(savedWord && !isNew ? { wordId: savedWord.id } : {}),
           word: selectedText,
           translation: elements.result.textContent,
           sentence: getSentenceToSave(),
@@ -519,8 +531,8 @@
         scheduleSelectionCheck();
         return;
       }
-      if (action === "save" && !actionButton.disabled) {
-        saveWord();
+      if ((action === "save" || action === "save-new") && !actionButton.disabled) {
+        saveWord(actionButton);
         return;
       }
       if (action === "copy" && !actionButton.disabled) {
@@ -600,6 +612,13 @@
       saveButton.title = "Save word for learning";
       saveButton.textContent = "Save";
 
+      const saveNewButton = document.createElement("button");
+      saveNewButton.type = "button";
+      saveNewButton.dataset.action = "save-new";
+      saveNewButton.title = "Save as its own word";
+      saveNewButton.textContent = "Save separately";
+      saveNewButton.hidden = true;
+
       const copyButton = document.createElement("button");
       copyButton.type = "button";
       copyButton.dataset.action = "copy";
@@ -612,7 +631,7 @@
       closeButton.title = "Close";
       closeButton.textContent = "Close";
 
-      actions.append(saveButton, copyButton, closeButton);
+      actions.append(saveNewButton, saveButton, copyButton, closeButton);
       popup.append(original, savedNote, result, diagnostic, actions);
       popup.addEventListener("mousedown", (event) => {
         if (event.target.closest?.("[data-action]")) {
@@ -631,6 +650,7 @@
       elements.result = result;
       elements.diagnostic = diagnostic;
       elements.saveButton = saveButton;
+      elements.saveNewButton = saveNewButton;
       elements.copyButton = copyButton;
       elements.closeButton = closeButton;
     }
@@ -843,6 +863,7 @@
       .selection-translator-actions {
         flex: none;
         display: flex;
+        flex-wrap: wrap;
         justify-content: flex-end;
         gap: 14px;
         padding: 16px;

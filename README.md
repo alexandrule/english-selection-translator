@@ -13,6 +13,7 @@ Smoke-test the registered native bridge:
 
 ```bash
 npm run smoke:native -- codex predatory
+npm run smoke:native -- explain claude gains "The gains were small."
 ```
 
 Benchmark translation speed through the registered native host (run on the Mac where the host is installed):
@@ -41,6 +42,8 @@ Successful translations are cached in `chrome.storage.local` (up to 500 entries,
 ## Saved Words
 
 Click `Save` in the popup to keep a word or short phrase (up to 5 words) with its translation, the sentence around it and the page it came from. If the word is already saved, the popup says so as soon as it opens, with its saved translation and next review, and the button offers to add the new sentence instead.
+
+After a save, the extension asks the provider about the word in its sentence, in the background: base form, part of speech, the meaning in that sentence and a new example. These appear on the flashcard. Because the word's other forms are stored too, selecting "gains" tells you "gain" is already saved; add the sentence to that card, or save the word separately. Turn this off on the options page. For words without details, use the `Add details` button on the learn page.
 
 Click the toolbar icon to review. Each card shows the word in its sentence; reveal the translation (`Space`) and rate how well you knew it (`1`–`4`). The rating decides when the word comes back, using the FSRS algorithm from [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs), copied to `extension/vendor/`. The number on the icon is how many words are due. The same page lists all saved words, with search, edit and delete.
 

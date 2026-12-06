@@ -1,6 +1,7 @@
 import { createDefaultProviders } from "./providers.js";
 
 export const MAX_TEXT_LENGTH = 2_000;
+export const SUPPORTED_ACTIONS = new Set(["translate", "explain"]);
 export const SUPPORTED_PROVIDERS = new Set(["codex", "claude"]);
 export const SUPPORTED_EFFORTS = {
   codex: new Set(["none", "minimal", "low", "medium", "high", "xhigh", "max"]),
@@ -26,7 +27,7 @@ export function validateNativeRequest(request) {
     throw new NativeRequestError("INVALID_REQUEST", "Native request must be an object.", id);
   }
 
-  if (request.action !== "translate") {
+  if (!SUPPORTED_ACTIONS.has(request.action)) {
     throw new NativeRequestError("UNKNOWN_ACTION", "Unsupported native host action.", id);
   }
 
@@ -61,9 +62,14 @@ export function validateNativeRequest(request) {
     throw new NativeRequestError("INVALID_REQUEST", "Native request stream flag must be a boolean.", id);
   }
 
+  const sentence = request.sentence ?? "";
+  if (typeof sentence !== "string" || sentence.length > MAX_TEXT_LENGTH) {
+    throw new NativeRequestError("INVALID_REQUEST", "Native request sentence is invalid.", id);
+  }
+
   const validRequest = {
     id,
-    action: "translate",
+    action: request.action,
     provider: request.provider,
     text,
     sourceLang: request.sourceLang || "en",
@@ -77,6 +83,9 @@ export function validateNativeRequest(request) {
   }
   if (request.stream) {
     validRequest.stream = true;
+  }
+  if (request.action === "explain") {
+    validRequest.sentence = sentence.trim();
   }
   return validRequest;
 }
@@ -100,7 +109,7 @@ export async function handleNativeRequest(request, {
   }
 
   const provider = providers[validRequest.provider];
-  if (!provider || typeof provider.translate !== "function") {
+  if (!provider || typeof provider[validRequest.action] !== "function") {
     return errorResponse(
       validRequest.id,
       "PROVIDER_UNAVAILABLE",
@@ -117,6 +126,17 @@ export async function handleNativeRequest(request, {
       effort: validRequest.effort || "",
       signal
     };
+    if (validRequest.action === "explain") {
+      const result = await provider.explain({ ...options, sentence: validRequest.sentence });
+      return result?.ok
+        ? { id: validRequest.id, ok: true, details: result.details }
+        : errorResponse(
+          validRequest.id,
+          result?.errorCode || "PROVIDER_ERROR",
+          result?.message || "Translation provider failed."
+        );
+    }
+
     const canStream = validRequest.stream &&
       typeof onPartial === "function" &&
       typeof provider.translateStream === "function";

@@ -1,5 +1,11 @@
 import { spawn as nodeSpawn } from "node:child_process";
 
+import {
+  buildExplainSystemPrompt,
+  buildExplainUserMessage,
+  parseDetails
+} from "./explain.js";
+
 export const DEFAULT_PROVIDER_TIMEOUT_MS = 100_000;
 
 export function buildTranslationPrompt({ text, sourceLang = "en", targetLang = "ro" }) {
@@ -75,7 +81,8 @@ export function buildClaudeArgs({
   effort = "",
   sourceLang = "en",
   targetLang = "ro",
-  stream = false
+  stream = false,
+  systemPrompt = buildTranslatorSystemPrompt({ sourceLang, targetLang })
 } = {}) {
   const args = [
     "--safe-mode",
@@ -86,7 +93,7 @@ export function buildClaudeArgs({
     "--output-format",
     ...(stream ? ["stream-json", "--verbose", "--include-partial-messages"] : ["text"]),
     "--system-prompt",
-    buildTranslatorSystemPrompt({ sourceLang, targetLang })
+    systemPrompt
   ];
   if (model) {
     args.push("--model", model);
@@ -134,6 +141,16 @@ export function createCodexProvider({
         parser: createCodexStreamParser(),
         onPartial
       });
+    },
+
+    async explain({ text, sentence = "", model = "", effort = "", signal }) {
+      return normalizeExplainResult(await runner({
+        command,
+        args: buildCodexArgs({ model, effort }),
+        input: `${buildExplainSystemPrompt()}\n\n${buildExplainUserMessage({ text, sentence })}`,
+        timeoutMs,
+        signal
+      }));
     }
   };
 }
@@ -177,6 +194,16 @@ export function createClaudeProvider({
         parser: createClaudeStreamParser(),
         onPartial
       });
+    },
+
+    async explain({ text, sentence = "", model = "", effort = "", signal }) {
+      return normalizeExplainResult(await runner({
+        command,
+        args: buildClaudeArgs({ model, effort, systemPrompt: buildExplainSystemPrompt() }),
+        input: buildExplainUserMessage({ text, sentence }),
+        timeoutMs,
+        signal
+      }));
     }
   };
 }
@@ -533,6 +560,21 @@ function normalizeProviderResult(result) {
   }
 
   return { ok: true, translation };
+}
+
+function normalizeExplainResult(result) {
+  const answer = normalizeProviderResult(result);
+  if (!answer.ok) {
+    return answer;
+  }
+  const details = parseDetails(answer.translation);
+  return details
+    ? { ok: true, details }
+    : {
+      ok: false,
+      errorCode: "EXPLAIN_PARSE_FAILED",
+      message: "Could not read the word details."
+    };
 }
 
 function spawnErrorResult(error) {

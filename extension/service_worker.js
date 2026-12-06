@@ -1,6 +1,7 @@
 import {
   CONTEXT_MENU_ID,
   createContextMenuProperties,
+  explainWordWithNativeHost,
   runBridgeDiagnostic,
   translateContextMenuSelection,
   translateSelectionStreaming,
@@ -55,13 +56,27 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message?.type === "SAVE_WORD") {
     vocabulary.save(message)
-      .then(({ status }) => {
+      .then(({ status, word, context }) => {
         sendResponse({ ok: true, status });
         updateBadge();
+        if (status !== "unchanged") {
+          explainAfterSave(word, context);
+        }
       })
       .catch((error) => {
         console.error("[RO Translator] could not save word", error);
         sendResponse({ ok: false, errorCode: error?.code || "SAVE_FAILED" });
+      });
+    return true;
+  }
+
+  if (message?.type === "EXPLAIN_WORD") {
+    vocabulary.get(message.id)
+      .then((word) => explainWord(word, message.context))
+      .then(sendResponse)
+      .catch((error) => {
+        console.error("[RO Translator] could not get word details", error);
+        sendResponse({ ok: false, errorCode: error?.code || "EXPLAIN_FAILED", message: error?.message });
       });
     return true;
   }
@@ -71,6 +86,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       .then((found) => sendResponse({
         ok: true,
         saved: found && {
+          id: found.word.id,
+          word: found.word.word,
+          exact: found.exact,
           translation: found.word.translation,
           due: formatDue(found.word, Date.now()),
           hasSentence: found.hasSentence
@@ -201,6 +219,35 @@ function installContextMenu() {
     void chrome.runtime.lastError;
     chrome.contextMenus.create(createContextMenuProperties());
   });
+}
+
+async function explainAfterSave(word, context) {
+  try {
+    const { explainSavedWords } = await getSettings();
+    if (!explainSavedWords) {
+      return;
+    }
+    const result = await explainWord(word, context);
+    if (!result.ok) {
+      // The learn page offers to try again.
+      console.warn("[RO Translator] no word details", result.errorCode);
+    }
+  } catch (error) {
+    console.warn("[RO Translator] no word details", error);
+  }
+}
+
+async function explainWord(word, context) {
+  const { provider, model, effort } = getProviderOptions(await getSettings());
+  const result = await explainWordWithNativeHost(
+    { text: context.text || word.word, sentence: context.sentence },
+    { provider, model, effort, connectNative }
+  );
+  if (!result.ok) {
+    return result;
+  }
+  await vocabulary.setDetails(word.id, context, result.details);
+  return { ok: true };
 }
 
 // Shows how many words are due and wakes up again when the next one is.

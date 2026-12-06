@@ -1,15 +1,19 @@
 #!/usr/bin/env node
 import { sendToNativeHost } from "./native-client.js";
 
-const provider = process.argv[2] || "codex";
-const text = process.argv.slice(3).join(" ") || "hello";
+const args = process.argv.slice(2);
+// `explain <provider> <word> [sentence]` asks for word details instead.
+const action = args[0] === "explain" ? args.shift() : "translate";
+const provider = args.shift() || "codex";
+const text = (action === "explain" ? args.shift() : args.join(" ")) || "hello";
 
 try {
   const { elapsedMs, response, stderr } = await sendToNativeHost({
     id: `smoke-${Date.now()}`,
-    action: "translate",
+    action,
     provider,
     text,
+    ...(action === "explain" ? { sentence: args.join(" ") } : {}),
     sourceLang: "en",
     targetLang: "ro"
   });

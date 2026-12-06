@@ -166,6 +166,37 @@ export async function translateSelectionStreaming(message, {
   }
 }
 
+// Asks the native host about a saved word. Uses a port rather than a single
+// message because an open port keeps the service worker alive.
+export async function explainWordWithNativeHost({ text, sentence = "" }, {
+  provider = "codex",
+  model = "",
+  effort = "",
+  idFactory = defaultIdFactory,
+  nativeTimeoutMs = DEFAULT_NATIVE_TIMEOUT_MS,
+  connectNative
+} = {}) {
+  const outcome = await streamFromNativeHost({
+    request: {
+      ...createNativeRequest({ text, provider, model, effort, idFactory }),
+      action: "explain",
+      sentence
+    },
+    connectNative,
+    nativeTimeoutMs
+  });
+  if (outcome.type === "timeout") {
+    return uiError("NATIVE_HOST_TIMEOUT", "Getting word details timed out.");
+  }
+  if (outcome.type !== "response") {
+    return uiError("NATIVE_HOST_UNAVAILABLE", "Native translator bridge is unavailable.");
+  }
+  const { ok, details, errorCode } = outcome.response;
+  return ok && details
+    ? { ok: true, details }
+    : uiError(errorCode || "NATIVE_HOST_ERROR", mapNativeHostError(errorCode));
+}
+
 function streamFromNativeHost({ request, connectNative, nativeTimeoutMs, onPartial, signal }) {
   return new Promise((resolve) => {
     let port;
@@ -398,6 +429,8 @@ function mapNativeHostError(errorCode) {
       return "Translation provider timed out.";
     case "EMPTY_PROVIDER_OUTPUT":
       return "Translation provider returned no text.";
+    case "EXPLAIN_PARSE_FAILED":
+      return "Could not read the word details.";
     case "PROVIDER_EXIT":
     case "PROVIDER_ERROR":
     case "PROVIDER_SPAWN_FAILED":
