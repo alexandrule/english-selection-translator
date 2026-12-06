@@ -8,6 +8,7 @@ const diagnosticsButton = document.querySelector("#run-diagnostics");
 const diagnosticsOutput = document.querySelector("#diagnostics-output");
 const clearCacheButton = document.querySelector("#clear-cache");
 const cacheSize = document.querySelector("#cache-size");
+const explainSavedWords = document.querySelector("#explain-saved-words");
 const vocabulary = createVocabularyStore();
 const vocabularySize = document.querySelector("#vocabulary-size");
 const vocabularyStatus = document.querySelector("#vocabulary-status");
@@ -31,6 +32,7 @@ for (const model of MODEL_SUGGESTIONS.claude) {
 
 chrome.storage.sync.get(DEFAULT_SETTINGS, (settings) => {
   provider.value = settings.provider;
+  explainSavedWords.checked = settings.explainSavedWords;
   for (const [name, field] of Object.entries(fields)) {
     field.value = settings[name] ?? "";
   }
@@ -128,7 +130,10 @@ async function refreshVocabularySize() {
 }
 
 function readForm() {
-  const settings = { provider: provider.value };
+  const settings = {
+    provider: provider.value,
+    explainSavedWords: explainSavedWords.checked
+  };
   for (const [name, field] of Object.entries(fields)) {
     settings[name] = field.value.trim();
   }

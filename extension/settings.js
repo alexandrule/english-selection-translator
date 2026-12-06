@@ -6,7 +6,9 @@ export const DEFAULT_SETTINGS = {
   claudeModel: "haiku",
   claudeEffort: "low",
   codexModel: "",
-  codexEffort: "low"
+  codexEffort: "low",
+  // Ask the provider about each saved word in the background.
+  explainSavedWords: true
 };
 
 export const EFFORT_OPTIONS = {

@@ -25,6 +25,12 @@
           <div id="card-answer" aria-live="polite" hidden>
             <p id="card-translation" lang="ro"></p>
             <p id="card-others" class="hint" lang="ro"></p>
+            <div id="card-details">
+              <p id="card-grammar" class="hint" lang="en"></p>
+              <p id="card-meaning">In this sentence: <strong lang="ro"></strong></p>
+              <p id="card-example" lang="en"></p>
+              <p id="card-example-translation" class="hint" lang="ro"></p>
+            </div>
             <a id="card-source" target="_blank" rel="noreferrer noopener"></a>
           </div>
         </article>
@@ -41,6 +47,10 @@
           <p id="word-count" class="hint"></p>
         </div>
         <input id="search" type="search" placeholder="Search English or Romanian" aria-label="Search saved words" autocomplete="off">
+        <div id="details-tools" hidden>
+          <button id="add-details" type="button"></button>
+          <p id="details-status" class="hint" role="status" aria-live="polite"></p>
+        </div>
         <ul id="word-list"></ul>
         <p id="words-empty" class="hint" hidden>No words match.</p>
       </section>

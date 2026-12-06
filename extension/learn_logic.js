@@ -25,6 +25,22 @@ export function pickContext(word) {
     : null;
 }
 
+// Saved sentences the provider has not described yet.
+export function getMissingDetails(words) {
+  return words.flatMap((word) => word.contexts
+    .filter((context) => !context.details)
+    .map((context) => ({ id: word.id, context })));
+}
+
+// "noun · base form: gain", leaving out a base form that adds nothing.
+export function formatGrammar(word, details) {
+  const parts = [details.partOfSpeech];
+  if (details.baseForm.toLowerCase() !== word.word.toLowerCase()) {
+    parts.push(`base form: ${details.baseForm}`);
+  }
+  return parts.filter(Boolean).join(" · ");
+}
+
 export function getOtherTranslations(word) {
   return [...new Set(word.contexts.map((context) => context.translation))]
     .filter((translation) => translation && translation !== word.translation);

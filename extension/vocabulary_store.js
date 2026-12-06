@@ -15,10 +15,11 @@ export const EXPORT_FORMAT = "ro-translator-vocabulary";
 export const EXPORT_VERSION = 2;
 export const MAX_CONTEXTS = 10;
 
-const DATABASE_VERSION = 2;
+const DATABASE_VERSION = 3;
 const WORDS = "words";
 const REVIEWS = "reviews";
 const MAX_FIELD_LENGTH = 2_000;
+const MAX_FORMS = 12;
 
 export class VocabularyError extends Error {
   constructor(code, message) {
@@ -92,15 +93,18 @@ export function createVocabularyStore({
   }
 
   // Adds the word, or adds its new sentences to the word already saved.
-  async function upsert(words, entry) {
-    const existing = await done(words.index("normalized").get(entry.normalized));
+  // `wordId` adds them to that word even though the text is another form of it.
+  async function upsert(words, entry, wordId) {
+    const existing = wordId
+      ? await getWord(words, wordId)
+      : await done(words.index("normalized").get(entry.normalized));
     if (!existing) {
-      const word = {
+      const word = withForms({
         id: idFactory(),
         ...entry,
         dueAt: entry.card?.due ?? entry.createdAt,
         updatedAt: now()
-      };
+      });
       await done(words.add(word));
       return { status: "added", word };
     }
@@ -114,44 +118,72 @@ export function createVocabularyStore({
       contexts.every((context, index) => context === existing.contexts[index])) {
       return { status: "unchanged", word: existing };
     }
-    const word = {
+    const word = withForms({
       ...existing,
       contexts,
       card,
       dueAt: card?.due ?? existing.dueAt,
       updatedAt: now()
-    };
+    });
     await done(words.put(word));
     return { status: "updated", word };
   }
 
   return {
-    async save({ word, translation, sentence, url, title } = {}) {
+    async save({ word, translation, sentence, url, title, wordId } = {}) {
       const savedAt = now();
       const entry = createEntry({
         word,
         translation,
-        contexts: [{ sentence, url, title, translation, savedAt }],
+        contexts: [{ text: word, sentence, url, title, translation, savedAt }],
         createdAt: savedAt
       }, savedAt);
       if (!entry) {
         throw new VocabularyError("INVALID_WORD", "Only words and short phrases can be saved.");
       }
-      return transact("readwrite", (words) => upsert(words, entry));
+      const result = await transact("readwrite", (words) => upsert(words, entry, wordId));
+      return { ...result, context: entry.contexts[0] };
+    },
+
+    get(id) {
+      return transact("readonly", (words) => getWord(words, id));
     },
 
     // The saved word, and whether this sentence is already one of its examples.
+    // `exact` is false when another form of the word is saved ("gain" for "gains").
     async find({ word, sentence } = {}) {
       if (!canSaveWord(word)) {
         return null;
       }
-      const saved = await transact("readonly", (words) =>
-        done(words.index("normalized").get(normalizeWord(word)))
+      const normalized = normalizeWord(word);
+      const saved = await transact("readonly", async (words) =>
+        await done(words.index("normalized").get(normalized)) ||
+        done(words.index("forms").get(normalized))
       );
       const text = cleanField(sentence);
       return saved
-        ? { word: saved, hasSentence: saved.contexts.some((context) => context.sentence === text) }
+        ? {
+          word: saved,
+          exact: saved.normalized === normalized,
+          hasSentence: saved.contexts.some((context) => context.sentence === text)
+        }
         : null;
+    },
+
+    // Stores what the provider said about the word in one of its sentences.
+    // Leaves updatedAt alone, so a card being reviewed is not reset.
+    setDetails(id, context, details) {
+      return transact("readwrite", async (words) => {
+        const existing = await getWord(words, id);
+        const word = withForms({
+          ...existing,
+          contexts: existing.contexts.map((other) => isSameContext(other, context)
+            ? { ...other, details: cleanDetails(details) }
+            : other)
+        });
+        await done(words.put(word));
+        return word;
+      });
     },
 
     // Records how well the word was known and plans when it comes back.
@@ -182,7 +214,7 @@ export function createVocabularyStore({
         if (sameWord && sameWord.id !== id) {
           throw new VocabularyError("DUPLICATE_WORD", `"${sameWord.word}" is already saved.`);
         }
-        const updated = {
+        const updated = withForms({
           ...existing,
           word: cleanWord(word),
           normalized,
@@ -194,7 +226,7 @@ export function createVocabularyStore({
               : context
           ),
           updatedAt: now()
-        };
+        });
         await done(words.put(updated));
         return updated;
       });
@@ -294,17 +326,32 @@ function upgrade(database, transaction, oldVersion) {
   if (oldVersion < 2) {
     const reviews = database.createObjectStore(REVIEWS, { autoIncrement: true });
     reviews.createIndex("wordId", "wordId");
-
+    transaction.objectStore(WORDS).createIndex("dueAt", "dueAt");
+  }
+  if (oldVersion < 3) {
     const words = transaction.objectStore(WORDS);
-    words.createIndex("dueAt", "dueAt");
-    // Words saved before reviews existed are new and due right away.
+    words.createIndex("forms", "forms", { multiEntry: true });
+    // One pass for every older version, so two passes never overwrite each other.
     words.openCursor().onsuccess = ({ target: { result: cursor } }) => {
       if (cursor) {
-        cursor.update({ ...cursor.value, card: null, dueAt: cursor.value.createdAt });
+        cursor.update(withForms({
+          // Words saved before reviews existed are new and due right away.
+          card: null,
+          dueAt: cursor.value.createdAt,
+          ...cursor.value
+        }));
         cursor.continue();
       }
     };
   }
+}
+
+// Every known form of the word, so "gains" finds a saved "gain".
+function withForms(word) {
+  const forms = word.contexts.flatMap((context) => context.details
+    ? [normalizeWord(context.details.baseForm), ...context.details.forms.map(normalizeWord)]
+    : []);
+  return { ...word, forms: [...new Set([word.normalized, ...forms])].filter(Boolean) };
 }
 
 async function getWord(words, id) {
@@ -342,11 +389,14 @@ function createEntry(item, fallbackTime) {
     return null;
   }
   const contexts = (Array.isArray(item.contexts) ? item.contexts : []).map((context) => ({
+    // The form used in the sentence.
+    text: canSaveWord(context?.text) ? cleanWord(context.text) : cleanWord(item.word),
     sentence: cleanField(context?.sentence),
     url: cleanUrl(context?.url),
     title: cleanField(context?.title),
     translation: cleanField(context?.translation) || translation,
-    savedAt: cleanTime(context?.savedAt, fallbackTime)
+    savedAt: cleanTime(context?.savedAt, fallbackTime),
+    details: cleanDetails(context?.details)
   }));
   return {
     word: cleanWord(item.word),
@@ -362,14 +412,33 @@ function createEntry(item, fallbackTime) {
 function mergeContexts(current, added) {
   const merged = [...current];
   for (const context of added) {
-    const isKnown = merged.some((other) => context.sentence
-      ? other.sentence === context.sentence
-      : other.url === context.url);
-    if (!isKnown) {
+    const index = merged.findIndex((other) => isSameContext(other, context));
+    if (index < 0) {
       merged.push(context);
+    } else if (context.details && !merged[index].details) {
+      merged[index] = { ...merged[index], details: context.details };
     }
   }
   return merged.sort((a, b) => a.savedAt - b.savedAt).slice(-MAX_CONTEXTS);
+}
+
+function isSameContext(a, b) {
+  return b.sentence ? a.sentence === b.sentence : a.url === b.url;
+}
+
+function cleanDetails(value) {
+  const details = {
+    baseForm: cleanField(value?.baseForm),
+    forms: (Array.isArray(value?.forms) ? value.forms : [])
+      .filter(canSaveWord)
+      .slice(0, MAX_FORMS)
+      .map(cleanWord),
+    partOfSpeech: cleanField(value?.partOfSpeech),
+    meaning: cleanField(value?.meaning),
+    example: cleanField(value?.example),
+    exampleTranslation: cleanField(value?.exampleTranslation)
+  };
+  return details.baseForm && details.meaning ? details : null;
 }
 
 function cleanField(value) {

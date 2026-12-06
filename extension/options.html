@@ -33,6 +33,12 @@
           <select id="codex-effort" name="codexEffort"></select>
         </fieldset>
 
+        <label class="checkbox">
+          <input id="explain-saved-words" name="explainSavedWords" type="checkbox">
+          Add word details after saving
+        </label>
+        <p class="hint">Makes one extra request to the provider for each saved word or sentence.</p>
+
         <p class="hint">Smaller models and lower effort translate faster. Leave the model empty to use the CLI's default.</p>
         <button type="submit">Save</button>
         <p id="status" role="status" aria-live="polite"></p>

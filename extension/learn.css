@@ -114,6 +114,22 @@ mark {
   font-weight: 650;
 }
 
+#card-details {
+  display: grid;
+  gap: 6px;
+}
+
+#card-example {
+  margin-top: 10px;
+}
+
+#details-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
 #card-source {
   font-size: 13px;
 }

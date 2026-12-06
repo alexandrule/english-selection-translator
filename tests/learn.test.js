@@ -5,7 +5,9 @@ import {
   LEARN_AHEAD_MS,
   filterWords,
   formatDue,
+  formatGrammar,
   formatInterval,
+  getMissingDetails,
   getOtherTranslations,
   pickContext,
   pickNext,
@@ -73,6 +75,17 @@ test("search ignores case and Romanian diacritics", () => {
   assert.equal(filterWords(words, "castig")[0].word, "Gain");
   assert.equal(filterWords(words, " FORM ")[0].word, "former");
   assert.equal(filterWords(words, "").length, 2);
+});
+
+test("describes grammar and finds sentences without details", () => {
+  const details = { partOfSpeech: "noun", baseForm: "gain" };
+  assert.equal(formatGrammar({ word: "gains" }, details), "noun · base form: gain");
+  assert.equal(formatGrammar({ word: "Gain" }, details), "noun");
+  const missing = { sentence: "Two." };
+  assert.deepEqual(
+    getMissingDetails([{ id: "1", contexts: [{ sentence: "One.", details }, missing] }]),
+    [{ id: "1", context: missing }]
+  );
 });
 
 test("formats intervals", () => {
