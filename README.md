@@ -5,6 +5,7 @@ Chrome MV3 extension plus a macOS Native Messaging host. The extension sends onl
 ## Test
 
 ```bash
+npm ci
 npm test
 ```
 
@@ -36,6 +37,12 @@ The options page sets the model and effort per provider. Smaller models and lowe
 Translations stream into the popup as they are generated. The extension opens a `connectNative` port, the host reads Claude's `stream-json` output (or Codex's `--json` events) and sends partial text, and closing the popup closes the port and stops the CLI. Codex usually reports only the finished message, so with Codex the text appears all at once. If streaming fails before any text arrives, the extension falls back to a one-shot request.
 
 Successful translations are cached in `chrome.storage.local` (up to 500 entries, least recently used dropped first) and reused instantly. The cache stays on this computer across browser restarts; clear it from the options page.
+
+## Saved Words
+
+Click `Save` in the popup to keep a word or short phrase (up to 5 words) with its translation, the sentence around it and the page it came from. Saving the same word again adds the new sentence instead of a duplicate.
+
+Words live in the extension's own IndexedDB database on this computer, separate from the translation cache, so clearing the cache does not touch them. Removing the extension deletes them: use `Export Words` on the options page for a JSON backup, and `Import Words` to merge one back in.
 
 ## Local Install
 

@@ -322,6 +322,67 @@ test("context menu shows loading and stays closed once dismissed", async () => {
   assert.equal(ui.elements.popup.hidden, true);
 });
 
+test("save sends the word once the translation is finished", async () => {
+  const { ui, window, chrome } = await createPlacedUi();
+  const sent = [];
+  chrome.runtime.sendMessage = (message, callback) => sent.push({ message, callback });
+  window.location = { href: "https://example.com/a" };
+
+  ui.updateSelectionUi();
+  ui.showPopup("câști", false, { streaming: true });
+  assert.equal(ui.elements.saveButton.disabled, true);
+
+  ui.showPopup("câștiguri");
+  assert.equal(ui.elements.saveButton.hidden, false);
+  clickSave(ui);
+  clickSave(ui);
+
+  assert.equal(sent.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(sent[0].message)), {
+    type: "SAVE_WORD",
+    word: "gains",
+    translation: "câștiguri",
+    sentence: "",
+    url: "https://example.com/a",
+    title: ""
+  });
+
+  sent[0].callback({ ok: true, status: "added" });
+  assert.equal(ui.elements.saveButton.textContent, "Saved");
+  assert.equal(ui.elements.saveButton.disabled, true);
+});
+
+test("a failed save can be retried and a late reply is ignored", async () => {
+  const { ui, chrome } = await createPlacedUi();
+  const callbacks = [];
+  chrome.runtime.sendMessage = () => {
+    throw new Error("Extension context invalidated.");
+  };
+  ui.updateSelectionUi();
+  ui.showPopup("câștiguri");
+  clickSave(ui);
+  assert.equal(ui.elements.saveButton.textContent, "Retry save");
+  assert.equal(ui.elements.saveButton.disabled, false);
+
+  chrome.runtime.sendMessage = (_message, callback) => callbacks.push(callback);
+  clickSave(ui);
+  ui.showPopup("alt text");
+  callbacks[0]({ ok: true, status: "added" });
+  assert.equal(ui.elements.saveButton.textContent, "Save");
+});
+
+test("save is hidden for long selections", async () => {
+  const { ui, window } = await createPlacedUi();
+  window.text = "this selection has far too many words";
+  ui.updateSelectionUi();
+  ui.showPopup("traducere");
+  assert.equal(ui.elements.saveButton.hidden, true);
+});
+
+function clickSave(ui) {
+  ui.elements.saveButton.dispatchEvent(createFakeEvent("click", ui.elements.saveButton));
+}
+
 // An 800x600 viewport with a 400x200 popup.
 async function createPlacedUi() {
   const { SelectionTranslatorContentLogic, SelectionTranslatorContentUi } = await loadUi();
@@ -351,14 +412,15 @@ async function createPlacedUi() {
     }
     return element;
   };
+  const chrome = createFakeChrome();
   const ui = SelectionTranslatorContentUi.createSelectionTranslatorUi({
     document,
     window,
-    chrome: createFakeChrome(),
+    chrome,
     logic: SelectionTranslatorContentLogic,
     translateTimeoutMs: 200
   });
-  return { ui, window };
+  return { ui, window, chrome };
 }
 
 function fakeRect(left, top, width, height) {
