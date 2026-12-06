@@ -325,7 +325,11 @@ test("context menu shows loading and stays closed once dismissed", async () => {
 test("save sends the word once the translation is finished", async () => {
   const { ui, window, chrome } = await createPlacedUi();
   const sent = [];
-  chrome.runtime.sendMessage = (message, callback) => sent.push({ message, callback });
+  chrome.runtime.sendMessage = (message, callback) => {
+    if (message.type === "SAVE_WORD") {
+      sent.push({ message, callback });
+    }
+  };
   window.location = { href: "https://example.com/a" };
 
   ui.updateSelectionUi();
@@ -368,6 +372,48 @@ test("a failed save can be retried and a late reply is ignored", async () => {
   clickSave(ui);
   ui.showPopup("alt text");
   callbacks[0]({ ok: true, status: "added" });
+  assert.equal(ui.elements.saveButton.textContent, "Save");
+});
+
+test("the popup says a word is already saved before the translation arrives", async () => {
+  const { ui, chrome } = await createPlacedUi();
+  const lookups = [];
+  chrome.runtime.sendMessage = (message, callback) => lookups.push({ message, callback });
+
+  ui.updateSelectionUi();
+  ui.showPopup("Translating...", false, { loading: true });
+  ui.showPopup("câști", false, { streaming: true });
+  assert.equal(lookups.length, 1);
+  assert.equal(lookups[0].message.type, "FIND_WORD");
+  assert.equal(ui.elements.savedNote.hidden, true);
+
+  lookups[0].callback({
+    ok: true,
+    saved: { translation: "câștiguri", due: "Due in 3 days", hasSentence: false }
+  });
+  assert.equal(ui.elements.savedNote.hidden, false);
+  assert.equal(ui.elements.savedNote.textContent, "Already saved · câștiguri · Due in 3 days");
+
+  // No sentence was found around this selection, so there is nothing to add.
+  ui.showPopup("câștiguri");
+  assert.equal(ui.elements.saveButton.textContent, "Already saved");
+  assert.equal(ui.elements.saveButton.disabled, true);
+});
+
+test("a late lookup does not mark a reopened popup", async () => {
+  const { ui, window, chrome } = await createPlacedUi();
+  const lookups = [];
+  chrome.runtime.sendMessage = (_message, callback) => lookups.push(callback);
+
+  ui.updateSelectionUi();
+  ui.showPopup("câștiguri");
+  ui.hidePopup();
+  window.text = "former";
+  ui.updateSelectionUi();
+  ui.showPopup("fost");
+  lookups[0]({ ok: true, saved: { translation: "câștiguri", due: "New", hasSentence: true } });
+
+  assert.equal(ui.elements.savedNote.hidden, true);
   assert.equal(ui.elements.saveButton.textContent, "Save");
 });
 

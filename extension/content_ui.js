@@ -31,6 +31,9 @@
     let popupSentence = "";
     // Ignores a save that finishes after the popup moved on.
     let saveSerial = 0;
+    // The word last looked up among the saved words, and what was found.
+    let lookedUpText = null;
+    let savedWord = null;
     // True after a mousedown in the popup: the document selection may now be
     // inside the popup and says nothing about the page.
     let selectingInPopup = false;
@@ -388,6 +391,9 @@
         elements.diagnostic.hidden = true;
       }
       elements.copyButton.disabled = loading || streaming || isError;
+      if (lookedUpText !== selectedText) {
+        findSavedWord();
+      }
       resetSaveButton(loading || streaming || isError);
       placePopup();
     }
@@ -416,7 +422,50 @@
     function resetSaveButton(disabled) {
       saveSerial += 1;
       elements.saveButton.hidden = !logic.canSaveWord?.(selectedText);
-      setSaveButton("Save", disabled);
+      if (!savedWord) {
+        setSaveButton("Save", disabled);
+      } else if (getSentenceToSave() && !savedWord.hasSentence) {
+        setSaveButton("Add sentence", disabled);
+      } else {
+        setSaveButton("Already saved", true);
+      }
+    }
+
+    // Text translated from inside the popup is not part of the sentence.
+    function getSentenceToSave() {
+      return popupSentence.includes(selectedText) ? popupSentence : "";
+    }
+
+    function findSavedWord() {
+      const text = selectedText;
+      lookedUpText = text;
+      savedWord = null;
+      elements.savedNote.hidden = true;
+      if (!logic.canSaveWord?.(text)) {
+        return;
+      }
+      try {
+        chrome.runtime.sendMessage({
+          type: "FIND_WORD",
+          word: text,
+          sentence: getSentenceToSave()
+        }, (response) => {
+          if (chrome.runtime.lastError || !response?.saved || lookedUpText !== text) {
+            return;
+          }
+          savedWord = response.saved;
+          elements.savedNote.textContent =
+            `Already saved · ${savedWord.translation} · ${savedWord.due}`;
+          elements.savedNote.hidden = false;
+          // Leave the button alone once a save has started.
+          if (elements.saveButton.textContent === "Save") {
+            resetSaveButton(elements.result.dataset.state !== "ok");
+          }
+          placePopup();
+        });
+      } catch {
+        // The extension was reloaded; saving reports the problem.
+      }
     }
 
     function setSaveButton(label, disabled) {
@@ -432,7 +481,8 @@
           return;
         }
         if (response?.ok) {
-          setSaveButton(response.status === "added" ? "Saved" : "Already saved", true);
+          const labels = { added: "Saved", updated: "Sentence added" };
+          setSaveButton(labels[response.status] || "Already saved", true);
         } else {
           setSaveButton("Retry save", false);
         }
@@ -444,8 +494,7 @@
           type: "SAVE_WORD",
           word: selectedText,
           translation: elements.result.textContent,
-          // Text translated from inside the popup is not part of the sentence.
-          sentence: popupSentence.includes(selectedText) ? popupSentence : "",
+          sentence: getSentenceToSave(),
           url: window.location?.href || "",
           title: document.title || ""
         }, (response) => finish(chrome.runtime.lastError ? null : response));
@@ -531,6 +580,10 @@
       const original = document.createElement("div");
       original.className = "selection-translator-original";
 
+      const savedNote = document.createElement("div");
+      savedNote.className = "selection-translator-saved";
+      savedNote.hidden = true;
+
       const result = document.createElement("div");
       result.className = "selection-translator-result";
 
@@ -560,7 +613,7 @@
       closeButton.textContent = "Close";
 
       actions.append(saveButton, copyButton, closeButton);
-      popup.append(original, result, diagnostic, actions);
+      popup.append(original, savedNote, result, diagnostic, actions);
       popup.addEventListener("mousedown", (event) => {
         if (event.target.closest?.("[data-action]")) {
           // Keep the current selection when a button is pressed.
@@ -574,6 +627,7 @@
 
       elements.popup = popup;
       elements.original = original;
+      elements.savedNote = savedNote;
       elements.result = result;
       elements.diagnostic = diagnostic;
       elements.saveButton = saveButton;
@@ -634,6 +688,7 @@
       cancelPendingRequest();
       contextRequestId = null;
       selectingInPopup = false;
+      lookedUpText = null;
       if (elements.popup) {
         elements.popup.hidden = true;
       }
@@ -723,6 +778,21 @@
         max-height: min(90px, 25vh);
         overflow: auto;
         overscroll-behavior: contain;
+      }
+
+      .selection-translator-saved {
+        flex: none;
+        padding: 10px 24px;
+        border-bottom: 1px solid #99f6e4;
+        background: #ccfbf1;
+        color: #115e59;
+        font-size: 16px;
+        line-height: 1.4;
+        overflow-wrap: anywhere;
+      }
+
+      .selection-translator-saved[hidden] {
+        display: none;
       }
 
       .selection-translator-result {
