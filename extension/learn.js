@@ -1,0 +1,287 @@
+import {
+  filterWords,
+  formatDue,
+  formatInterval,
+  getOtherTranslations,
+  pickContext,
+  pickNext,
+  splitSentence
+} from "./learn_logic.js";
+import { RATINGS, previewReviews } from "./scheduler.js";
+import { createVocabularyStore } from "./vocabulary_store.js";
+
+const $ = (id) => document.getElementById(id);
+const vocabulary = createVocabularyStore();
+
+let words = [];
+let current = null;
+let isSaving = false;
+let editingId = null;
+
+$("show-answer").addEventListener("click", showAnswer);
+$("search").addEventListener("input", renderWords);
+
+document.addEventListener("keydown", (event) => {
+  const usesKeys = event.target.closest?.("input, button, a");
+  if (!current || event.repeat || event.metaKey || event.ctrlKey || event.altKey) {
+    return;
+  }
+  if (event.key === " " && !usesKeys && !isAnswerShown()) {
+    event.preventDefault();
+    showAnswer();
+    return;
+  }
+  const rating = RATINGS[Number(event.key) - 1];
+  if (rating && isAnswerShown() && !event.target.closest?.("input")) {
+    event.preventDefault();
+    rate(rating.id);
+  }
+});
+
+// Words may have been saved, or become due, while this page was in the background.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !isSaving && !editingId) {
+    refresh();
+  }
+});
+
+refresh();
+
+async function refresh() {
+  try {
+    words = await vocabulary.listByDue();
+    $("review-error").textContent = "";
+  } catch (error) {
+    $("review-error").textContent = `Could not read saved words: ${error.message}`;
+    return;
+  }
+  // Keep the card on screen unless it was changed or deleted.
+  const shown = current && words.find((word) => word.id === current.id);
+  if (!shown || shown.updatedAt !== current.updatedAt) {
+    current = pickNext(words, Date.now());
+    renderCard();
+  }
+  renderCounts();
+  renderWords();
+}
+
+function renderCounts() {
+  const now = Date.now();
+  const due = words.filter((word) => word.dueAt <= now).length;
+  $("due-count").textContent = due ? `${due} due` : "";
+  $("word-count").textContent = words.length ? String(words.length) : "";
+}
+
+function renderCard() {
+  $("card").hidden = !current;
+  $("card-answer").hidden = true;
+  $("ratings").hidden = true;
+  $("show-answer").hidden = !current;
+  $("review-empty").hidden = Boolean(current);
+
+  if (!current) {
+    $("review-empty").textContent = words.length
+      ? `All done. Next word in ${formatInterval(words[0].dueAt - Date.now())}.`
+      : "No saved words yet. Select a word on any page, click RO, then Save.";
+    return;
+  }
+
+  const context = pickContext(current);
+  $("card-word").textContent = current.word;
+  $("card-sentence").hidden = !context;
+  $("card-sentence").replaceChildren(...highlight(context?.sentence || "", current.word));
+  $("card-translation").textContent = current.translation;
+
+  const others = getOtherTranslations(current);
+  $("card-others").hidden = !others.length;
+  $("card-others").textContent = others.join(", ");
+
+  const source = context || current.contexts.at(-1);
+  $("card-source").hidden = !source?.url;
+  $("card-source").textContent = source?.title || source?.url || "";
+  if (source?.url) {
+    $("card-source").href = source.url;
+  }
+}
+
+function isAnswerShown() {
+  return !$("card-answer").hidden;
+}
+
+function showAnswer() {
+  const now = Date.now();
+  $("ratings").replaceChildren(...previewReviews(current.card, now).map((preview, index) => {
+    const button = createElement("button", { type: "button" }, preview.label);
+    button.append(createElement("small", {}, formatInterval(preview.dueAt - now)));
+    button.title = `Press ${index + 1}`;
+    button.addEventListener("click", () => rate(preview.id));
+    return button;
+  }));
+  $("card-answer").hidden = false;
+  $("show-answer").hidden = true;
+  $("ratings").hidden = false;
+}
+
+async function rate(ratingId) {
+  if (isSaving) {
+    return;
+  }
+  isSaving = true;
+  setRatingsDisabled(true);
+  try {
+    await vocabulary.review(current.id, ratingId);
+    current = null;
+    notifyChanged();
+  } catch (error) {
+    if (error.code !== "WORD_NOT_FOUND") {
+      $("review-error").textContent = `Could not save the review: ${error.message}`;
+      setRatingsDisabled(false);
+      return;
+    }
+    // Deleted in another tab.
+    current = null;
+  } finally {
+    isSaving = false;
+  }
+  await refresh();
+}
+
+function setRatingsDisabled(disabled) {
+  for (const button of $("ratings").children) {
+    button.disabled = disabled;
+  }
+}
+
+function renderWords() {
+  const visible = filterWords(words, $("search").value)
+    .sort((a, b) => b.createdAt - a.createdAt);
+  $("words").hidden = !words.length;
+  $("words-empty").hidden = visible.length > 0;
+  $("word-list").replaceChildren(...visible.map((word) =>
+    word.id === editingId ? createEditRow(word) : createWordRow(word)
+  ));
+}
+
+function createWordRow(word) {
+  const row = document.createElement("li");
+  const text = createElement("div", { className: "word-text" });
+  const title = document.createElement("p");
+  title.append(
+    createElement("strong", { lang: "en" }, word.word),
+    " – ",
+    createElement("span", { lang: "ro" }, word.translation)
+  );
+  text.append(title);
+  const sentence = word.contexts.findLast((context) => context.sentence)?.sentence;
+  if (sentence) {
+    const line = createElement("p", { className: "hint", lang: "en" });
+    line.append(...highlight(sentence, word.word));
+    text.append(line);
+  }
+  text.append(createElement("p", { className: "hint" }, formatDue(word, Date.now())));
+
+  const editButton = createElement("button", { type: "button" }, "Edit");
+  editButton.setAttribute("aria-label", `Edit ${word.word}`);
+  editButton.addEventListener("click", () => {
+    editingId = word.id;
+    renderWords();
+    $("word-list").querySelector("form input").focus();
+  });
+
+  const deleteButton = createElement("button", { type: "button" }, "Delete");
+  deleteButton.setAttribute("aria-label", `Delete ${word.word}`);
+  deleteButton.addEventListener("click", async () => {
+    if (!deleteButton.classList.contains("danger")) {
+      deleteButton.classList.add("danger");
+      deleteButton.textContent = "Delete?";
+      deleteButton.setAttribute("aria-label", `Confirm deleting ${word.word}`);
+      return;
+    }
+    deleteButton.disabled = true;
+    try {
+      await vocabulary.remove(word.id);
+      notifyChanged();
+      await refresh();
+    } catch (error) {
+      $("review-error").textContent = `Could not delete: ${error.message}`;
+      renderWords();
+    }
+  });
+  deleteButton.addEventListener("blur", () => {
+    deleteButton.classList.remove("danger");
+    deleteButton.textContent = "Delete";
+    deleteButton.setAttribute("aria-label", `Delete ${word.word}`);
+  });
+
+  const actions = createElement("div", { className: "word-actions" });
+  actions.append(editButton, deleteButton);
+  row.append(text, actions);
+  return row;
+}
+
+function createEditRow(word) {
+  const row = document.createElement("li");
+  const form = document.createElement("form");
+  const wordInput = createElement("input", { value: word.word, lang: "en", required: true });
+  wordInput.setAttribute("aria-label", "English word");
+  const translationInput = createElement("input", {
+    value: word.translation,
+    lang: "ro",
+    required: true
+  });
+  translationInput.setAttribute("aria-label", "Romanian translation");
+  const error = createElement("p", { className: "error" });
+  error.setAttribute("role", "alert");
+
+  const saveButton = createElement("button", { type: "submit" }, "Save");
+  const cancelButton = createElement("button", { type: "button" }, "Cancel");
+  const stopEditing = () => {
+    editingId = null;
+    renderWords();
+  };
+  cancelButton.addEventListener("click", stopEditing);
+  form.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      stopEditing();
+    }
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    saveButton.disabled = true;
+    try {
+      await vocabulary.update(word.id, {
+        word: wordInput.value,
+        translation: translationInput.value
+      });
+      editingId = null;
+      await refresh();
+    } catch (failure) {
+      error.textContent = failure.message;
+      saveButton.disabled = false;
+    }
+  });
+
+  const actions = createElement("div", { className: "word-actions" });
+  actions.append(saveButton, cancelButton);
+  form.append(wordInput, translationInput, error, actions);
+  row.append(form);
+  return row;
+}
+
+function highlight(sentence, word) {
+  const [before, match, after] = splitSentence(sentence, word);
+  return match ? [before, createElement("mark", {}, match), after] : [before];
+}
+
+function createElement(tagName, properties = {}, text = "") {
+  const element = Object.assign(document.createElement(tagName), properties);
+  if (text) {
+    element.textContent = text;
+  }
+  return element;
+}
+
+// Lets the service worker update the toolbar badge.
+function notifyChanged() {
+  chrome.runtime.sendMessage({ type: "VOCABULARY_CHANGED" }).catch(() => {});
+}

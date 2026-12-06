@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Learn Words</title>
+    <link rel="stylesheet" href="learn.css">
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Learn Words</h1>
+        <a href="options.html">Options</a>
+      </header>
+
+      <section id="review" aria-labelledby="review-title">
+        <div class="section-head">
+          <h2 id="review-title">Review</h2>
+          <p id="due-count" class="hint"></p>
+        </div>
+
+        <article id="card" hidden>
+          <p id="card-word" lang="en"></p>
+          <p id="card-sentence" lang="en"></p>
+          <div id="card-answer" aria-live="polite" hidden>
+            <p id="card-translation" lang="ro"></p>
+            <p id="card-others" class="hint" lang="ro"></p>
+            <a id="card-source" target="_blank" rel="noreferrer noopener"></a>
+          </div>
+        </article>
+        <button id="show-answer" class="primary" type="button" hidden>Show translation <kbd>Space</kbd></button>
+        <div id="ratings" role="group" aria-label="How well did you know it?" hidden></div>
+
+        <p id="review-empty" hidden></p>
+        <p id="review-error" class="error" role="alert"></p>
+      </section>
+
+      <section id="words" aria-labelledby="words-title">
+        <div class="section-head">
+          <h2 id="words-title">Saved words</h2>
+          <p id="word-count" class="hint"></p>
+        </div>
+        <input id="search" type="search" placeholder="Search English or Romanian" aria-label="Search saved words" autocomplete="off">
+        <ul id="word-list"></ul>
+        <p id="words-empty" class="hint" hidden>No words match.</p>
+      </section>
+    </main>
+    <script type="module" src="learn.js"></script>
+  </body>
+</html>

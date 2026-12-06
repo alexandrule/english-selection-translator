@@ -4,17 +4,20 @@
 
 // Classic script shared with the page; attaches its helpers to globalThis.
 import "./content_logic.js";
+import { cleanCard, isRating, scheduleReview } from "./scheduler.js";
 
 const { canSaveWord, cleanWord, normalizeSelectedText } =
   globalThis.SelectionTranslatorContentLogic;
 
 export const DATABASE_NAME = "vocabulary";
 export const EXPORT_FORMAT = "ro-translator-vocabulary";
-export const EXPORT_VERSION = 1;
+// Version 1 files have no review progress and can still be imported.
+export const EXPORT_VERSION = 2;
 export const MAX_CONTEXTS = 10;
 
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 2;
 const WORDS = "words";
+const REVIEWS = "reviews";
 const MAX_FIELD_LENGTH = 2_000;
 
 export class VocabularyError extends Error {
@@ -32,6 +35,7 @@ export function normalizeWord(value) {
 
 export function createVocabularyStore({
   indexedDB = globalThis.indexedDB,
+  keyRange = globalThis.IDBKeyRange,
   now = () => Date.now(),
   idFactory = () => globalThis.crypto.randomUUID()
 } = {}) {
@@ -40,10 +44,8 @@ export function createVocabularyStore({
   function open() {
     databasePromise ||= new Promise((resolve, reject) => {
       const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
-      request.onupgradeneeded = () => {
-        const words = request.result.createObjectStore(WORDS, { keyPath: "id" });
-        words.createIndex("normalized", "normalized", { unique: true });
-        words.createIndex("createdAt", "createdAt");
+      request.onupgradeneeded = ({ oldVersion }) => {
+        upgrade(request.result, request.transaction, oldVersion);
       };
       request.onsuccess = () => {
         const database = request.result;
@@ -68,12 +70,24 @@ export function createVocabularyStore({
   // Resolves once the data is committed, not just when the requests succeed.
   async function transact(mode, work) {
     const database = await open();
-    const transaction = database.transaction(WORDS, mode);
+    const transaction = database.transaction([WORDS, REVIEWS], mode);
     const committed = new Promise((resolve, reject) => {
       transaction.oncomplete = () => resolve();
       transaction.onabort = () => reject(transaction.error);
     });
-    const [result] = await Promise.all([work(transaction.objectStore(WORDS)), committed]);
+    const working = work(
+      transaction.objectStore(WORDS),
+      transaction.objectStore(REVIEWS)
+    ).catch((error) => {
+      // Never commit half of a change.
+      try {
+        transaction.abort();
+      } catch {
+        // Already finished.
+      }
+      throw error;
+    });
+    const [result] = await Promise.all([working, committed]);
     return result;
   }
 
@@ -81,17 +95,32 @@ export function createVocabularyStore({
   async function upsert(words, entry) {
     const existing = await done(words.index("normalized").get(entry.normalized));
     if (!existing) {
-      const word = { id: idFactory(), ...entry, updatedAt: now() };
+      const word = {
+        id: idFactory(),
+        ...entry,
+        dueAt: entry.card?.due ?? entry.createdAt,
+        updatedAt: now()
+      };
       await done(words.add(word));
       return { status: "added", word };
     }
 
     const contexts = mergeContexts(existing.contexts, entry.contexts);
-    if (contexts.length === existing.contexts.length &&
+    // An imported word brings its progress when it was reviewed more recently.
+    const card = (entry.card?.last_review ?? 0) > (existing.card?.last_review ?? 0)
+      ? entry.card
+      : existing.card;
+    if (card === existing.card && contexts.length === existing.contexts.length &&
       contexts.every((context, index) => context === existing.contexts[index])) {
       return { status: "unchanged", word: existing };
     }
-    const word = { ...existing, contexts, updatedAt: now() };
+    const word = {
+      ...existing,
+      contexts,
+      card,
+      dueAt: card?.due ?? existing.dueAt,
+      updatedAt: now()
+    };
     await done(words.put(word));
     return { status: "updated", word };
   }
@@ -111,6 +140,76 @@ export function createVocabularyStore({
       return transact("readwrite", (words) => upsert(words, entry));
     },
 
+    // Records how well the word was known and plans when it comes back.
+    async review(id, rating) {
+      if (!isRating(rating)) {
+        throw new VocabularyError("INVALID_RATING", "Unknown rating.");
+      }
+      return transact("readwrite", async (words, reviews) => {
+        const existing = await getWord(words, id);
+        const reviewedAt = now();
+        const card = scheduleReview(existing.card, rating, reviewedAt);
+        const word = { ...existing, card, dueAt: card.due, updatedAt: reviewedAt };
+        await done(words.put(word));
+        await done(reviews.add({ wordId: id, rating, reviewedAt }));
+        return word;
+      });
+    },
+
+    async update(id, { word, translation } = {}) {
+      const newTranslation = cleanField(translation);
+      if (!canSaveWord(word) || !newTranslation) {
+        throw new VocabularyError("INVALID_WORD", "Enter a word or short phrase and its translation.");
+      }
+      const normalized = normalizeWord(word);
+      return transact("readwrite", async (words) => {
+        const existing = await getWord(words, id);
+        const sameWord = await done(words.index("normalized").get(normalized));
+        if (sameWord && sameWord.id !== id) {
+          throw new VocabularyError("DUPLICATE_WORD", `"${sameWord.word}" is already saved.`);
+        }
+        const updated = {
+          ...existing,
+          word: cleanWord(word),
+          normalized,
+          translation: newTranslation,
+          // A corrected translation must not stay behind as an alternative.
+          contexts: existing.contexts.map((context) =>
+            context.translation === existing.translation
+              ? { ...context, translation: newTranslation }
+              : context
+          ),
+          updatedAt: now()
+        };
+        await done(words.put(updated));
+        return updated;
+      });
+    },
+
+    remove(id) {
+      return transact("readwrite", async (words, reviews) => {
+        await done(words.delete(id));
+        for (const key of await done(reviews.index("wordId").getAllKeys(id))) {
+          await done(reviews.delete(key));
+        }
+      });
+    },
+
+    listByDue() {
+      return transact("readonly", (words) => done(words.index("dueAt").getAll()));
+    },
+
+    // How many words are due, and when the next one will be (null if none).
+    async getDueSummary() {
+      const time = now();
+      return transact("readonly", async (words) => {
+        const index = words.index("dueAt");
+        const due = await done(index.count(keyRange.upperBound(time)));
+        const next = await done(index.get(keyRange.lowerBound(time, true)));
+        return { due, nextDueAt: next?.dueAt ?? null };
+      });
+    },
+
     list() {
       return transact("readonly", (words) => done(words.index("createdAt").getAll()));
     },
@@ -124,12 +223,20 @@ export function createVocabularyStore({
         format: EXPORT_FORMAT,
         version: EXPORT_VERSION,
         exportedAt: new Date(now()).toISOString(),
-        words: (await this.list()).map(({ word, translation, contexts, createdAt }) => ({
-          word,
-          translation,
-          contexts,
-          createdAt
-        }))
+        words: await transact("readonly", async (words, reviews) => {
+          const history = new Map();
+          for (const { wordId, rating, reviewedAt } of await done(reviews.getAll())) {
+            history.set(wordId, [...(history.get(wordId) || []), { rating, reviewedAt }]);
+          }
+          return (await done(words.index("createdAt").getAll())).map((word) => ({
+            word: word.word,
+            translation: word.translation,
+            contexts: word.contexts,
+            createdAt: word.createdAt,
+            card: word.card,
+            reviews: history.get(word.id) || []
+          }));
+        })
       };
     },
 
@@ -138,22 +245,81 @@ export function createVocabularyStore({
       if (data?.format !== EXPORT_FORMAT || !Array.isArray(data.words)) {
         throw new VocabularyError("INVALID_FILE", "This is not a saved words file.");
       }
-      if (data.version !== EXPORT_VERSION) {
+      if (![1, EXPORT_VERSION].includes(data.version)) {
         throw new VocabularyError("UNSUPPORTED_VERSION", "This file needs a different extension version.");
       }
 
       const importedAt = now();
-      const entries = data.words.map((item) => createEntry(item, importedAt));
+      const entries = data.words.map((item) => ({
+        entry: createEntry(item, importedAt),
+        history: cleanReviews(item?.reviews)
+      }));
       const summary = { added: 0, updated: 0, unchanged: 0, skipped: 0 };
-      await transact("readwrite", async (words) => {
-        for (const entry of entries) {
-          const status = entry ? (await upsert(words, entry)).status : "skipped";
+      await transact("readwrite", async (words, reviews) => {
+        for (const { entry, history } of entries) {
+          if (!entry) {
+            summary.skipped += 1;
+            continue;
+          }
+          const { status, word } = await upsert(words, entry);
           summary[status] += 1;
+          await addReviews(reviews, word.id, history);
         }
       });
       return summary;
     }
   };
+}
+
+function upgrade(database, transaction, oldVersion) {
+  if (oldVersion < 1) {
+    const words = database.createObjectStore(WORDS, { keyPath: "id" });
+    words.createIndex("normalized", "normalized", { unique: true });
+    words.createIndex("createdAt", "createdAt");
+  }
+  if (oldVersion < 2) {
+    const reviews = database.createObjectStore(REVIEWS, { autoIncrement: true });
+    reviews.createIndex("wordId", "wordId");
+
+    const words = transaction.objectStore(WORDS);
+    words.createIndex("dueAt", "dueAt");
+    // Words saved before reviews existed are new and due right away.
+    words.openCursor().onsuccess = ({ target: { result: cursor } }) => {
+      if (cursor) {
+        cursor.update({ ...cursor.value, card: null, dueAt: cursor.value.createdAt });
+        cursor.continue();
+      }
+    };
+  }
+}
+
+async function getWord(words, id) {
+  const word = await done(words.get(id));
+  if (!word) {
+    throw new VocabularyError("WORD_NOT_FOUND", "This word is no longer saved.");
+  }
+  return word;
+}
+
+async function addReviews(reviews, wordId, history) {
+  if (!history.length) {
+    return;
+  }
+  const known = new Set(
+    (await done(reviews.index("wordId").getAll(wordId))).map((review) => review.reviewedAt)
+  );
+  for (const review of history) {
+    if (!known.has(review.reviewedAt)) {
+      known.add(review.reviewedAt);
+      await done(reviews.add({ wordId, ...review }));
+    }
+  }
+}
+
+function cleanReviews(value) {
+  return (Array.isArray(value) ? value : [])
+    .filter((review) => isRating(review?.rating) && cleanTime(review.reviewedAt, 0))
+    .map(({ rating, reviewedAt }) => ({ rating, reviewedAt }));
 }
 
 function createEntry(item, fallbackTime) {
@@ -173,6 +339,7 @@ function createEntry(item, fallbackTime) {
     normalized: normalizeWord(item.word),
     translation,
     contexts: mergeContexts([], contexts),
+    card: cleanCard(item.card),
     createdAt: cleanTime(item.createdAt, fallbackTime)
   };
 }

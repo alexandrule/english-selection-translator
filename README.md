@@ -42,7 +42,9 @@ Successful translations are cached in `chrome.storage.local` (up to 500 entries,
 
 Click `Save` in the popup to keep a word or short phrase (up to 5 words) with its translation, the sentence around it and the page it came from. Saving the same word again adds the new sentence instead of a duplicate.
 
-Words live in the extension's own IndexedDB database on this computer, separate from the translation cache, so clearing the cache does not touch them. Removing the extension deletes them: use `Export Words` on the options page for a JSON backup, and `Import Words` to merge one back in.
+Click the toolbar icon to review. Each card shows the word in its sentence; reveal the translation (`Space`) and rate how well you knew it (`1`–`4`). The rating decides when the word comes back, using the FSRS algorithm from [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs), copied to `extension/vendor/`. The number on the icon is how many words are due. The same page lists all saved words, with search, edit and delete.
+
+Words live in the extension's own IndexedDB database on this computer, separate from the translation cache, so clearing the cache does not touch them. Removing the extension deletes them: use `Export Words` on the options page for a JSON backup with your review progress, and `Import Words` to merge one back in.
 
 ## Local Install
 
@@ -65,6 +67,10 @@ node native-host/install-macos.js <chrome-extension-id>
 The registered native host name is `com.alex.english_romanian_selection_translator`.
 
 After registration, select English text on a web page and click the `RO` button that appears near the selection. Change the local provider from the extension options page.
+
+## Updating
+
+After pulling new code, click the reload icon on the extension in `chrome://extensions` before using it, then refresh open tabs. Until then Chrome can keep running the old background worker, which cannot save words to an upgraded database. Do not remove the extension: that deletes your saved words.
 
 ## Notes
 

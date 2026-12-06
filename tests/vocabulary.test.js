@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { IDBFactory } from "fake-indexeddb";
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 
 import {
   MAX_CONTEXTS,
@@ -12,7 +12,7 @@ const { canSaveWord, pickSentence } = globalThis.SelectionTranslatorContentLogic
 
 function createStore(indexedDB = new IDBFactory()) {
   let clock = 1_000;
-  return createVocabularyStore({ indexedDB, now: () => ++clock });
+  return createVocabularyStore({ indexedDB, keyRange: IDBKeyRange, now: () => ++clock });
 }
 
 const former = {
@@ -128,4 +128,98 @@ test("picks the sentence around the selection", () => {
     pickSentence("It rained. The ", "former ", "teacher left. He was sad."),
     "The former teacher left."
   );
+});
+
+test("upgrades words saved before reviews existed", async () => {
+  const indexedDB = new IDBFactory();
+  await new Promise((resolve, reject) => {
+    const request = indexedDB.open("vocabulary", 1);
+    request.onupgradeneeded = () => {
+      const words = request.result.createObjectStore("words", { keyPath: "id" });
+      words.createIndex("normalized", "normalized", { unique: true });
+      words.createIndex("createdAt", "createdAt");
+      words.add({
+        id: "old",
+        word: "former",
+        normalized: "former",
+        translation: "fost",
+        contexts: [],
+        createdAt: 5,
+        updatedAt: 5
+      });
+    };
+    request.onsuccess = () => {
+      request.result.close();
+      resolve();
+    };
+    request.onerror = () => reject(request.error);
+  });
+
+  const store = createStore(indexedDB);
+  const [word] = await store.listByDue();
+  assert.equal(word.translation, "fost");
+  assert.equal(word.dueAt, 5);
+  assert.deepEqual(await store.getDueSummary(), { due: 1, nextDueAt: null });
+});
+
+test("a review moves the due date and saving again keeps the progress", async () => {
+  const store = createStore();
+  const { word } = await store.save(former);
+  const reviewed = await store.review(word.id, "easy");
+  assert.ok(reviewed.dueAt > Date.parse("1970-01-02"));
+  assert.deepEqual(await store.getDueSummary(), { due: 0, nextDueAt: reviewed.dueAt });
+
+  const again = await store.save({ ...former, sentence: "A former teacher." });
+  assert.equal(again.word.dueAt, reviewed.dueAt);
+  assert.deepEqual(again.word.card, reviewed.card);
+  await assert.rejects(store.review(word.id, "perfect"), { code: "INVALID_RATING" });
+  await assert.rejects(store.review("missing", "good"), { code: "WORD_NOT_FOUND" });
+});
+
+test("edits a word and refuses to turn it into another saved word", async () => {
+  const store = createStore();
+  const { word } = await store.save(former);
+  await store.save({ word: "gain", translation: "câștig" });
+
+  const updated = await store.update(word.id, { word: "formerly", translation: "anterior" });
+  assert.equal(updated.normalized, "formerly");
+  assert.equal(updated.contexts[0].translation, "anterior");
+  await assert.rejects(store.update(word.id, { word: "Gain", translation: "x" }), {
+    code: "DUPLICATE_WORD"
+  });
+  await assert.rejects(store.update(word.id, { word: "", translation: "x" }), {
+    code: "INVALID_WORD"
+  });
+});
+
+test("deleting a word deletes its reviews", async () => {
+  const store = createStore();
+  const { word } = await store.save(former);
+  await store.review(word.id, "good");
+  await store.remove(word.id);
+  assert.equal(await store.count(), 0);
+
+  await store.save(former);
+  assert.deepEqual((await store.exportData()).words[0].reviews, []);
+});
+
+test("export and import keep the most recent progress", async () => {
+  const source = createStore();
+  const { word } = await source.save(former);
+  const reviewed = await source.review(word.id, "good");
+  const data = JSON.parse(JSON.stringify(await source.exportData()));
+
+  const target = createStore();
+  await target.save(former);
+  assert.equal((await target.importData(data)).updated, 1);
+  assert.equal((await target.importData(data)).unchanged, 1);
+  const [imported] = (await target.exportData()).words;
+  assert.deepEqual(imported.card, reviewed.card);
+  assert.equal(imported.reviews.length, 1);
+
+  const fresh = createStore();
+  data.words[0].card.stability = "broken";
+  await fresh.importData(data);
+  assert.equal((await fresh.list())[0].card, null);
+  assert.equal((await createStore().importData({ ...data, version: 1 })).added, 1);
 });

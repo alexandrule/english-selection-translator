@@ -95,6 +95,7 @@ importFile.addEventListener("change", async () => {
     vocabularyStatus.textContent =
       `Imported: ${added} new, ${updated} updated, ${unchanged} already saved, ${skipped} skipped.`;
     await refreshVocabularySize();
+    chrome.runtime.sendMessage({ type: "VOCABULARY_CHANGED" }).catch(() => {});
   } catch (error) {
     vocabularyStatus.textContent = `Could not import: ${error.message}`;
   } finally {
