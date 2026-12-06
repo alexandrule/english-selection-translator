@@ -176,6 +176,15 @@ test("a review moves the due date and saving again keeps the progress", async ()
   await assert.rejects(store.review("missing", "good"), { code: "WORD_NOT_FOUND" });
 });
 
+test("finds a saved word and knows its sentences", async () => {
+  const store = createStore();
+  assert.equal(await store.find(former), null);
+  await store.save(former);
+  assert.equal((await store.find({ ...former, word: "FORMER" })).hasSentence, true);
+  assert.equal((await store.find({ word: "former", sentence: "New one." })).hasSentence, false);
+  assert.equal(await store.find({ word: "one two three four five six" }), null);
+});
+
 test("edits a word and refuses to turn it into another saved word", async () => {
   const store = createStore();
   const { word } = await store.save(former);

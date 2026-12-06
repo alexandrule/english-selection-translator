@@ -140,6 +140,20 @@ export function createVocabularyStore({
       return transact("readwrite", (words) => upsert(words, entry));
     },
 
+    // The saved word, and whether this sentence is already one of its examples.
+    async find({ word, sentence } = {}) {
+      if (!canSaveWord(word)) {
+        return null;
+      }
+      const saved = await transact("readonly", (words) =>
+        done(words.index("normalized").get(normalizeWord(word)))
+      );
+      const text = cleanField(sentence);
+      return saved
+        ? { word: saved, hasSentence: saved.contexts.some((context) => context.sentence === text) }
+        : null;
+    },
+
     // Records how well the word was known and plans when it comes back.
     async review(id, rating) {
       if (!isRating(rating)) {

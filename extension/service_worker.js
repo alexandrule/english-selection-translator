@@ -8,6 +8,7 @@ import {
 } from "./service_logic.js";
 
 export const TRANSLATE_PORT_NAME = "translate-selection";
+import { formatDue } from "./learn_logic.js";
 import { DEFAULT_SETTINGS, getProviderOptions } from "./settings.js";
 import { createTranslationCache } from "./translation_cache.js";
 import { createVocabularyStore } from "./vocabulary_store.js";
@@ -61,6 +62,23 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       .catch((error) => {
         console.error("[RO Translator] could not save word", error);
         sendResponse({ ok: false, errorCode: error?.code || "SAVE_FAILED" });
+      });
+    return true;
+  }
+
+  if (message?.type === "FIND_WORD") {
+    vocabulary.find(message)
+      .then((found) => sendResponse({
+        ok: true,
+        saved: found && {
+          translation: found.word.translation,
+          due: formatDue(found.word, Date.now()),
+          hasSentence: found.hasSentence
+        }
+      }))
+      .catch((error) => {
+        console.error("[RO Translator] could not look up word", error);
+        sendResponse({ ok: false });
       });
     return true;
   }
