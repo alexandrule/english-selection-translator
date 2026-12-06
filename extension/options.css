@@ -23,6 +23,7 @@ form {
 }
 
 .diagnostics,
+.vocabulary,
 .cache {
   margin-top: 28px;
   display: grid;

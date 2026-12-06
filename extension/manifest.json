@@ -7,7 +7,8 @@
   "permissions": [
     "contextMenus",
     "nativeMessaging",
-    "storage"
+    "storage",
+    "unlimitedStorage"
   ],
   "background": {
     "service_worker": "service_worker.js",

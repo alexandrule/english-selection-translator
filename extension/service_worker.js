@@ -10,6 +10,7 @@ import {
 export const TRANSLATE_PORT_NAME = "translate-selection";
 import { DEFAULT_SETTINGS, getProviderOptions } from "./settings.js";
 import { createTranslationCache } from "./translation_cache.js";
+import { createVocabularyStore } from "./vocabulary_store.js";
 
 const translationCache = createTranslationCache({
   storage: {
@@ -18,6 +19,8 @@ const translationCache = createTranslationCache({
     remove: (key) => chrome.storage.local.remove(key)
   }
 });
+
+const vocabulary = createVocabularyStore();
 
 installContextMenu();
 
@@ -33,6 +36,16 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       at: new Date().toISOString()
     });
     return false;
+  }
+
+  if (message?.type === "SAVE_WORD") {
+    vocabulary.save(message)
+      .then(({ status }) => sendResponse({ ok: true, status }))
+      .catch((error) => {
+        console.error("[RO Translator] could not save word", error);
+        sendResponse({ ok: false, errorCode: error?.code || "SAVE_FAILED" });
+      });
+    return true;
   }
 
   if (message?.type === "CLEAR_TRANSLATION_CACHE") {

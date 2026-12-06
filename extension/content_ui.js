@@ -27,6 +27,10 @@
     let popupSide = null;
     // Page selection when the popup opened.
     let popupPageText = "";
+    // Sentence around the selection when the popup opened.
+    let popupSentence = "";
+    // Ignores a save that finishes after the popup moved on.
+    let saveSerial = 0;
     // True after a mousedown in the popup: the document selection may now be
     // inside the popup and says nothing about the page.
     let selectingInPopup = false;
@@ -384,17 +388,70 @@
         elements.diagnostic.hidden = true;
       }
       elements.copyButton.disabled = loading || streaming || isError;
+      resetSaveButton(loading || streaming || isError);
       placePopup();
     }
 
     function openPopup() {
       anchorRange = getSelectionRange() || (isButtonVisible() ? anchorRange : null);
       popupPageText = logic.getSelectedText(window);
+      popupSentence = logic.canSaveWord?.(popupPageText) ? readSentence() : "";
       popupSide = null;
       offsets.delete(elements.popup);
       elements.popup.hidden = false;
       if (elements.button) {
         elements.button.hidden = true;
+      }
+    }
+
+    function readSentence() {
+      try {
+        return logic.getSentence(anchorRange, window);
+      } catch {
+        // The sentence is a bonus; never block the translation for it.
+        return "";
+      }
+    }
+
+    function resetSaveButton(disabled) {
+      saveSerial += 1;
+      elements.saveButton.hidden = !logic.canSaveWord?.(selectedText);
+      setSaveButton("Save", disabled);
+    }
+
+    function setSaveButton(label, disabled) {
+      elements.saveButton.textContent = label;
+      elements.saveButton.disabled = disabled;
+    }
+
+    function saveWord() {
+      saveSerial += 1;
+      const serial = saveSerial;
+      const finish = (response) => {
+        if (serial !== saveSerial) {
+          return;
+        }
+        if (response?.ok) {
+          setSaveButton(response.status === "added" ? "Saved" : "Already saved", true);
+        } else {
+          setSaveButton("Retry save", false);
+        }
+      };
+
+      setSaveButton("Saving...", true);
+      try {
+        chrome.runtime.sendMessage({
+          type: "SAVE_WORD",
+          word: selectedText,
+          translation: elements.result.textContent,
+          // Text translated from inside the popup is not part of the sentence.
+          sentence: popupSentence.includes(selectedText) ? popupSentence : "",
+          url: window.location?.href || "",
+          title: document.title || ""
+        }, (response) => finish(chrome.runtime.lastError ? null : response));
+      } catch {
+        // The extension was reloaded while this page stayed open.
+        finish(null);
       }
     }
 
@@ -411,6 +468,10 @@
       if (action === "close") {
         hidePopup();
         scheduleSelectionCheck();
+        return;
+      }
+      if (action === "save" && !actionButton.disabled) {
+        saveWord();
         return;
       }
       if (action === "copy" && !actionButton.disabled) {
@@ -480,6 +541,12 @@
       const actions = document.createElement("div");
       actions.className = "selection-translator-actions";
 
+      const saveButton = document.createElement("button");
+      saveButton.type = "button";
+      saveButton.dataset.action = "save";
+      saveButton.title = "Save word for learning";
+      saveButton.textContent = "Save";
+
       const copyButton = document.createElement("button");
       copyButton.type = "button";
       copyButton.dataset.action = "copy";
@@ -492,7 +559,7 @@
       closeButton.title = "Close";
       closeButton.textContent = "Close";
 
-      actions.append(copyButton, closeButton);
+      actions.append(saveButton, copyButton, closeButton);
       popup.append(original, result, diagnostic, actions);
       popup.addEventListener("mousedown", (event) => {
         if (event.target.closest?.("[data-action]")) {
@@ -509,6 +576,7 @@
       elements.original = original;
       elements.result = result;
       elements.diagnostic = diagnostic;
+      elements.saveButton = saveButton;
       elements.copyButton = copyButton;
       elements.closeButton = closeButton;
     }
@@ -723,6 +791,10 @@
         font-size: 24px;
         line-height: 1;
         padding: 12px 16px;
+      }
+
+      .selection-translator-actions button[hidden] {
+        display: none;
       }
 
       .selection-translator-actions button:hover {

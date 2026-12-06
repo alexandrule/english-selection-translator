@@ -1,4 +1,5 @@
 import { DEFAULT_SETTINGS, EFFORT_OPTIONS, MODEL_SUGGESTIONS } from "./settings.js";
+import { createVocabularyStore } from "./vocabulary_store.js";
 
 const form = document.querySelector("#settings-form");
 const provider = document.querySelector("#provider");
@@ -7,6 +8,12 @@ const diagnosticsButton = document.querySelector("#run-diagnostics");
 const diagnosticsOutput = document.querySelector("#diagnostics-output");
 const clearCacheButton = document.querySelector("#clear-cache");
 const cacheSize = document.querySelector("#cache-size");
+const vocabulary = createVocabularyStore();
+const vocabularySize = document.querySelector("#vocabulary-size");
+const vocabularyStatus = document.querySelector("#vocabulary-status");
+const exportButton = document.querySelector("#export-words");
+const importButton = document.querySelector("#import-words");
+const importFile = document.querySelector("#import-file");
 const fields = {
   claudeModel: document.querySelector("#claude-model"),
   claudeEffort: document.querySelector("#claude-effort"),
@@ -55,6 +62,69 @@ clearCacheButton.addEventListener("click", async () => {
 });
 
 refreshCacheSize();
+
+exportButton.addEventListener("click", async () => {
+  try {
+    const data = await vocabulary.exportData();
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(data, null, 2)], { type: "application/json" })
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `saved-words-${data.exportedAt.slice(0, 10)}.json`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    vocabularyStatus.textContent = `Exported ${countWords(data.words.length)}.`;
+  } catch (error) {
+    vocabularyStatus.textContent = `Could not export: ${error.message}`;
+  }
+});
+
+importButton.addEventListener("click", () => importFile.click());
+
+importFile.addEventListener("change", async () => {
+  const [file] = importFile.files;
+  if (!file) {
+    return;
+  }
+  importButton.disabled = true;
+  try {
+    const { added, updated, unchanged, skipped } = await vocabulary.importData(
+      parseJson(await file.text())
+    );
+    vocabularyStatus.textContent =
+      `Imported: ${added} new, ${updated} updated, ${unchanged} already saved, ${skipped} skipped.`;
+    await refreshVocabularySize();
+  } catch (error) {
+    vocabularyStatus.textContent = `Could not import: ${error.message}`;
+  } finally {
+    importFile.value = "";
+    importButton.disabled = false;
+  }
+});
+
+refreshVocabularySize();
+
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    // importData reports this as a wrong file.
+    return null;
+  }
+}
+
+function countWords(count) {
+  return `${count} word${count === 1 ? "" : "s"}`;
+}
+
+async function refreshVocabularySize() {
+  try {
+    vocabularySize.textContent = `${countWords(await vocabulary.count())} saved on this computer.`;
+  } catch (error) {
+    vocabularySize.textContent = `Could not read saved words: ${error.message}`;
+  }
+}
 
 function readForm() {
   const settings = { provider: provider.value };
