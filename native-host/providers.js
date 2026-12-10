@@ -7,6 +7,9 @@ import {
 } from "./explain.js";
 
 export const DEFAULT_PROVIDER_TIMEOUT_MS = 100_000;
+// How long a prepared (warm) claude process waits for its text before it is
+// stopped. The extension closes the host sooner when the RO button goes away.
+export const WARM_IDLE_MS = 60_000;
 
 export function buildTranslationPrompt({ text, sourceLang = "en", targetLang = "ro" }) {
   const targetName = targetLang === "ro" ? "Romanian" : targetLang;
@@ -53,6 +56,12 @@ export function buildClaudeUserMessage({ text, sourceLang = "en", targetLang = "
   ].join("\n");
 }
 
+// The same user message as one line of `--input-format stream-json`.
+export function buildClaudeStreamInput(options) {
+  const message = { role: "user", content: buildClaudeUserMessage(options) };
+  return `${JSON.stringify({ type: "user", message })}\n`;
+}
+
 export function buildCodexArgs({ model = "", effort = "", stream = false } = {}) {
   const args = [
     "exec",
@@ -82,6 +91,7 @@ export function buildClaudeArgs({
   sourceLang = "en",
   targetLang = "ro",
   stream = false,
+  inputStream = false,
   systemPrompt = buildTranslatorSystemPrompt({ sourceLang, targetLang })
 } = {}) {
   const args = [
@@ -92,6 +102,7 @@ export function buildClaudeArgs({
     "",
     "--output-format",
     ...(stream ? ["stream-json", "--verbose", "--include-partial-messages"] : ["text"]),
+    ...(inputStream ? ["--input-format", "stream-json"] : []),
     "--system-prompt",
     systemPrompt
   ];
@@ -132,11 +143,14 @@ export function createCodexProvider({
       signal
     }) {
       return runStreamingCommand({
-        runner,
-        command,
-        args: buildCodexArgs({ model, effort, stream: true }),
-        input: buildTranslationPrompt({ text, sourceLang, targetLang }),
-        timeoutMs,
+        start: ({ onStdout, signal: runSignal }) => runner({
+          command,
+          args: buildCodexArgs({ model, effort, stream: true }),
+          input: buildTranslationPrompt({ text, sourceLang, targetLang }),
+          timeoutMs,
+          signal: runSignal,
+          onStdout
+        }),
         signal,
         parser: createCodexStreamParser(),
         onPartial
@@ -158,9 +172,100 @@ export function createCodexProvider({
 export function createClaudeProvider({
   command = process.env.SELECTION_TRANSLATOR_CLAUDE || "claude",
   runner = runCliCommand,
-  timeoutMs = DEFAULT_PROVIDER_TIMEOUT_MS
+  timeoutMs = DEFAULT_PROVIDER_TIMEOUT_MS,
+  warmIdleMs = WARM_IDLE_MS
 } = {}) {
+  // At most one claude process started ahead of time by prepare(): it has done
+  // its ~0.6s of setup and waits for the text on stdin.
+  let warm = null;
+
+  function warmKey({ model = "", effort = "", sourceLang = "en", targetLang = "ro" }) {
+    return JSON.stringify([model, effort, sourceLang, targetLang]);
+  }
+
+  function dropWarm() {
+    const current = warm;
+    warm = null;
+    if (current) {
+      clearTimeout(current.idleTimer);
+      current.stop.abort();
+    }
+  }
+
+  // Hands over the warm process if it was started with the same settings.
+  function takeWarm(key) {
+    const current = warm;
+    if (!current) {
+      return null;
+    }
+    warm = null;
+    clearTimeout(current.idleTimer);
+    if (current.key !== key || current.exited) {
+      current.stop.abort();
+      return null;
+    }
+    return current;
+  }
+
   return {
+    // Starts claude for the next translation without sending it any text, so
+    // the setup is done before the text arrives. Sends nothing to the API.
+    prepare({ model = "", effort = "", sourceLang = "en", targetLang = "ro", signal } = {}) {
+      const key = warmKey({ model, effort, sourceLang, targetLang });
+      if (warm && warm.key === key && !warm.exited) {
+        return true;
+      }
+      dropWarm();
+      if (signal?.aborted) {
+        return false;
+      }
+
+      const stop = new AbortController();
+      signal?.addEventListener?.("abort", () => stop.abort(), { once: true });
+      let deliver;
+      const input = new Promise((resolve) => {
+        deliver = resolve;
+      });
+      const early = [];
+      let sink = null;
+      const current = {
+        key,
+        stop,
+        deliver,
+        exited: false,
+        idleTimer: null,
+        attach(onStdout) {
+          sink = onStdout;
+          for (const chunk of early.splice(0)) {
+            onStdout(chunk);
+          }
+        }
+      };
+      current.running = Promise.resolve(runner({
+        command,
+        args: buildClaudeArgs({ model, effort, sourceLang, targetLang, stream: true, inputStream: true }),
+        input,
+        timeoutMs: warmIdleMs + timeoutMs,
+        signal: stop.signal,
+        onStdout: (chunk) => (sink ? sink(chunk) : early.push(chunk))
+      }));
+      current.running.then(() => {
+        current.exited = true;
+        if (warm === current) {
+          clearTimeout(current.idleTimer);
+          warm = null;
+        }
+      });
+      current.idleTimer = setTimeout(() => {
+        if (warm === current) {
+          dropWarm();
+        }
+      }, warmIdleMs);
+      current.idleTimer.unref?.();
+      warm = current;
+      return true;
+    },
+
     async translate({ text, sourceLang = "en", targetLang = "ro", model = "", effort = "", signal }) {
       // The selected text goes in over stdin inside the user message, so
       // selections that start with "-" are never parsed as CLI flags.
@@ -184,12 +289,27 @@ export function createClaudeProvider({
       onPartial,
       signal
     }) {
+      const prepared = takeWarm(warmKey({ model, effort, sourceLang, targetLang }));
+      const start = prepared
+        ? ({ onStdout, signal: runSignal }) => {
+          if (runSignal.aborted) {
+            prepared.stop.abort();
+          }
+          runSignal.addEventListener("abort", () => prepared.stop.abort(), { once: true });
+          prepared.attach(onStdout);
+          prepared.deliver(buildClaudeStreamInput({ text, sourceLang, targetLang }));
+          return prepared.running;
+        }
+        : ({ onStdout, signal: runSignal }) => runner({
+          command,
+          args: buildClaudeArgs({ model, effort, sourceLang, targetLang, stream: true }),
+          input: buildClaudeUserMessage({ text, sourceLang, targetLang }),
+          timeoutMs,
+          signal: runSignal,
+          onStdout
+        });
       return runStreamingCommand({
-        runner,
-        command,
-        args: buildClaudeArgs({ model, effort, sourceLang, targetLang, stream: true }),
-        input: buildClaudeUserMessage({ text, sourceLang, targetLang }),
-        timeoutMs,
+        start,
         signal,
         parser: createClaudeStreamParser(),
         onPartial
@@ -371,12 +491,9 @@ export function createCodexStreamParser() {
   };
 }
 
+// start({ onStdout, signal }) runs the CLI and resolves like runCliCommand.
 async function runStreamingCommand({
-  runner,
-  command,
-  args,
-  input,
-  timeoutMs,
+  start,
   signal,
   parser,
   onPartial
@@ -409,14 +526,10 @@ async function runStreamingCommand({
     }
   });
 
-  const running = runner({
-    command,
-    args,
-    input,
-    timeoutMs,
+  const running = Promise.resolve(start({
     signal: stop.signal,
     onStdout: (chunk) => lines.push(chunk)
-  });
+  }));
   const outcome = await Promise.race([
     running.then((result) => ({ result })),
     answered.then(() => null)
@@ -575,14 +688,29 @@ export async function runCliCommand({
       });
     });
 
-    try {
-      child.stdin?.end(input);
-    } catch (error) {
-      finish({
-        ok: false,
-        errorCode: "PROVIDER_STDIN_FAILED",
-        message: error.message
-      });
+    // A child that exits early makes writes to its stdin fail with EPIPE.
+    child.stdin?.on?.("error", () => {});
+
+    function writeInput(text) {
+      if (settled) {
+        return;
+      }
+      try {
+        child.stdin?.end(text);
+      } catch (error) {
+        finish({
+          ok: false,
+          errorCode: "PROVIDER_STDIN_FAILED",
+          message: error.message
+        });
+      }
+    }
+
+    // input may be a promise: the process starts now and gets its text later.
+    if (typeof input?.then === "function") {
+      input.then(writeInput, cancel);
+    } else {
+      writeInput(input);
     }
   });
 }

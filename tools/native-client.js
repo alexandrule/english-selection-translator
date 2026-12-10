@@ -12,17 +12,18 @@ export const LAUNCHER_PATH = path.join(
 // Sends one framed request to the registered native host, the same way Chrome
 // does. stdin stays open until the final response arrives, because the host
 // treats a closed stdin as "Chrome disconnected" and cancels the translation.
+//
+// With `prepare`, that request goes first on the same connection (as the
+// extension does when the RO button appears) and the timing starts when
+// `request` is sent, prepareWaitMs later.
 export function sendToNativeHost(request, {
   launcherPath = LAUNCHER_PATH,
-  onPartial
+  onPartial,
+  prepare = null,
+  prepareWaitMs = 1_000
 } = {}) {
-  const payload = Buffer.from(JSON.stringify(request));
-  const frame = Buffer.alloc(4 + payload.length);
-  frame.writeUInt32LE(payload.length, 0);
-  payload.copy(frame, 4);
-
   return new Promise((resolve, reject) => {
-    const startedAt = Date.now();
+    let startedAt = Date.now();
     const host = spawn(launcherPath);
     let buffer = Buffer.alloc(0);
     let stderr = "";
@@ -43,6 +44,9 @@ export function sendToNativeHost(request, {
         if (message?.type === "partial") {
           firstPartialMs ??= Date.now() - startedAt;
           onPartial?.(message.text);
+          continue;
+        }
+        if (prepare && message?.id === prepare.id) {
           continue;
         }
         response = message;
@@ -66,6 +70,22 @@ export function sendToNativeHost(request, {
         stderr: stderr.trim()
       });
     });
-    host.stdin.write(frame);
+    if (!prepare) {
+      host.stdin.write(encodeFrame(request));
+      return;
+    }
+    host.stdin.write(encodeFrame(prepare));
+    setTimeout(() => {
+      startedAt = Date.now();
+      host.stdin.write(encodeFrame(request));
+    }, prepareWaitMs);
   });
+}
+
+function encodeFrame(message) {
+  const payload = Buffer.from(JSON.stringify(message));
+  const frame = Buffer.alloc(4 + payload.length);
+  frame.writeUInt32LE(payload.length, 0);
+  payload.copy(frame, 4);
+  return frame;
 }

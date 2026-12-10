@@ -20,6 +20,10 @@
     let requestSerial = 0;
     let pendingUiTimer;
     let activePort = null;
+    // Port opened when the RO button appears, so the worker can start the
+    // translator before the click. The translation then uses it.
+    let preparedPort = null;
+    let preparedText = "";
     // Context menu request this page is still showing; others are ignored.
     let contextRequestId = null;
     // The selected page range, kept so the UI can follow it while scrolling.
@@ -67,6 +71,48 @@
       }
 
       showButton();
+      prepareTranslation();
+    }
+
+    function prepareTranslation() {
+      if (typeof chrome.runtime.connect !== "function") {
+        return;
+      }
+      if (!preparedPort) {
+        let port;
+        try {
+          port = chrome.runtime.connect({ name: TRANSLATE_PORT_NAME });
+        } catch {
+          return;
+        }
+        preparedPort = port;
+        preparedText = "";
+        port.onDisconnect.addListener(() => {
+          if (preparedPort === port) {
+            preparedPort = null;
+          }
+        });
+      }
+      if (preparedText === selectedText) {
+        return;
+      }
+      preparedText = selectedText;
+      try {
+        preparedPort.postMessage({ type: "PREPARE_TRANSLATION", text: selectedText });
+      } catch {
+        closePreparedPort();
+      }
+    }
+
+    function takePreparedPort() {
+      const port = preparedPort;
+      preparedPort = null;
+      return port;
+    }
+
+    // Closing it stops the translator the worker started for this selection.
+    function closePreparedPort() {
+      closePort(takePreparedPort());
     }
 
     function scheduleSelectionCheck() {
@@ -273,12 +319,13 @@
         return;
       }
 
+      const preparedForClick = takePreparedPort();
       const requestId = startPendingRequest();
       contextRequestId = null;
       showPopup("Translating...", false, { loading: true });
 
       if (typeof chrome.runtime.connect === "function") {
-        streamTranslation(requestId);
+        streamTranslation(requestId, preparedForClick);
         return;
       }
 
@@ -305,11 +352,11 @@
       });
     }
 
-    function streamTranslation(requestId) {
+    function streamTranslation(requestId, prepared = null) {
       closePort();
-      let port;
+      let port = prepared;
       try {
-        port = chrome.runtime.connect({ name: TRANSLATE_PORT_NAME });
+        port ??= chrome.runtime.connect({ name: TRANSLATE_PORT_NAME });
       } catch {
         showPopup("Native translator bridge is unavailable.", true);
         showDiagnostic("NATIVE_HOST_UNAVAILABLE");
@@ -408,6 +455,7 @@
       if (elements.button) {
         elements.button.hidden = true;
       }
+      closePreparedPort();
     }
 
     function readSentence() {
@@ -701,6 +749,7 @@
       if (elements.button) {
         elements.button.hidden = true;
       }
+      closePreparedPort();
       hidePopup();
     }
 

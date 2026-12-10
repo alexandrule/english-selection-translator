@@ -104,6 +104,7 @@ export async function translateSelectionStreaming(message, {
   nativeTimeoutMs = DEFAULT_NATIVE_TIMEOUT_MS,
   connectNative,
   sendNativeMessage,
+  session = null,
   onPartial,
   signal
 } = {}) {
@@ -144,6 +145,7 @@ export async function translateSelectionStreaming(message, {
   const outcome = await streamFromNativeHost({
     request: { ...request, stream: true },
     connectNative,
+    session,
     nativeTimeoutMs,
     onPartial,
     signal
@@ -197,9 +199,110 @@ export async function explainWordWithNativeHost({ text, sentence = "" }, {
     : uiError(errorCode || "NATIVE_HOST_ERROR", mapNativeHostError(errorCode));
 }
 
-function streamFromNativeHost({ request, connectNative, nativeTimeoutMs, onPartial, signal }) {
+// One native host connection shared by the requests of one popup: `prepare`
+// starts the provider when the RO button appears, and the translation that
+// follows reuses the same host. Reconnects if the host went away.
+export function createNativeSession(connectNative) {
+  let port = null;
+  const listeners = new Set();
+
+  function ensurePort() {
+    if (port) {
+      return port;
+    }
+    const next = connectNative(HOST_NAME);
+    port = next;
+    next.onMessage.addListener((frame) => {
+      for (const listener of [...listeners]) {
+        listener.onFrame(frame);
+      }
+    });
+    next.onDisconnect.addListener(() => {
+      if (port === next) {
+        port = null;
+      }
+      for (const listener of [...listeners]) {
+        listener.onDisconnect();
+      }
+    });
+    return next;
+  }
+
+  return {
+    // Sends a request; listener gets { onFrame, onDisconnect }. Returns a
+    // function that removes the listener. Throws if the host can't be reached.
+    post(request, listener = null) {
+      const target = ensurePort();
+      if (listener) {
+        listeners.add(listener);
+      }
+      try {
+        target.postMessage(request);
+      } catch (error) {
+        listeners.delete(listener);
+        throw error;
+      }
+      return () => listeners.delete(listener);
+    },
+
+    // Closing the connection stops the host and any CLI it started.
+    close() {
+      const current = port;
+      port = null;
+      listeners.clear();
+      try {
+        current?.disconnect();
+      } catch {
+        // Already disconnected.
+      }
+    }
+  };
+}
+
+// Starts Claude ahead of the translation of this selection (see
+// createNativeSession). Skipped for Codex and for cached selections.
+export async function prepareSelectionTranslation(message, {
+  provider = "codex",
+  model = "",
+  effort = "",
+  cache = null,
+  idFactory = defaultIdFactory,
+  session
+} = {}) {
+  if (provider !== "claude" || !session) {
+    return false;
+  }
+  const text = typeof message?.text === "string" ? message.text.trim() : "";
+  if (!text) {
+    return false;
+  }
+  if (cache) {
+    const cached = await safeCacheCall(() => cache.get(createCacheKey({ provider, model, effort, text })));
+    if (cached) {
+      return false;
+    }
+  }
+  const request = { id: idFactory(), action: "prepare", provider, sourceLang: "en", targetLang: "ro" };
+  if (model) {
+    request.model = model;
+  }
+  if (effort) {
+    request.effort = effort;
+  }
+  try {
+    session.post(request);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function streamFromNativeHost({ request, connectNative, session = null, nativeTimeoutMs, onPartial, signal }) {
   return new Promise((resolve) => {
-    let port;
+    // Without a shared session, this request has the connection to itself.
+    const owned = !session;
+    let host;
+    let removeListener = () => {};
     let settled = false;
     let sawPartial = false;
     let timeout;
@@ -211,12 +314,9 @@ function streamFromNativeHost({ request, connectNative, nativeTimeoutMs, onParti
       settled = true;
       clearTimeout(timeout);
       signal?.removeEventListener?.("abort", onAbort);
-      if (disconnect) {
-        try {
-          port?.disconnect();
-        } catch {
-          // Already disconnected.
-        }
+      removeListener();
+      if (disconnect && owned) {
+        host?.close();
       }
       resolve(outcome);
     }
@@ -230,14 +330,9 @@ function streamFromNativeHost({ request, connectNative, nativeTimeoutMs, onParti
       return;
     }
 
-    try {
-      port = connectNative(HOST_NAME);
-    } catch {
-      resolve({ type: "disconnected", sawPartial: false });
-      return;
-    }
+    host = session || createNativeSession(connectNative);
 
-    port.onMessage.addListener((frame) => {
+    function onFrame(frame) {
       if (!frame || typeof frame !== "object") {
         return;
       }
@@ -258,17 +353,19 @@ function streamFromNativeHost({ request, connectNative, nativeTimeoutMs, onParti
       if (Object.hasOwn(frame, "ok")) {
         settle({ type: "response", response: frame });
       }
-    });
-    port.onDisconnect.addListener(() => {
+    }
+
+    function onDisconnect() {
       settle({ type: "disconnected", sawPartial }, { disconnect: false });
-    });
+    }
+
     signal?.addEventListener?.("abort", onAbort, { once: true });
     if (Number.isFinite(nativeTimeoutMs) && nativeTimeoutMs > 0) {
       timeout = setTimeout(() => settle({ type: "timeout" }), nativeTimeoutMs);
     }
 
     try {
-      port.postMessage(request);
+      removeListener = host.post(request, { onFrame, onDisconnect });
     } catch {
       settle({ type: "disconnected", sawPartial: false });
     }

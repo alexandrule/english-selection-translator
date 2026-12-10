@@ -6,6 +6,8 @@
 //   npm run bench -- codex :minimal :low         # empty model = CLI default model
 //   RUNS=5 npm run bench -- claude               # runs per setting (default 3)
 //   STREAM=0 npm run bench -- claude             # one-shot (non-streaming) requests
+//   WARM=1 npm run bench -- claude               # prepare first, as when the RO button appears
+//   HOST_LAUNCHER=/path/to/launcher.sh ...       # another host than the registered one
 //
 // "default" (or an empty value) means no flag is passed, so the CLI's own default is used.
 import { sendToNativeHost } from "./native-client.js";
@@ -26,6 +28,8 @@ const configs = process.argv.length > 3 ? process.argv.slice(3) : DEFAULT_CONFIG
 const runs = Math.max(1, Number.parseInt(process.env.RUNS || "3", 10) || 3);
 const text = process.env.TEXT || SAMPLE_TEXT;
 const stream = process.env.STREAM !== "0";
+const warm = process.env.WARM === "1";
+const launcherPath = process.env.HOST_LAUNCHER || undefined;
 
 function parseConfig(config) {
   const [model = "", effort = ""] = config.split(":");
@@ -48,6 +52,13 @@ for (const config of configs) {
   process.stdout.write(`\n${provider} ${label(options)}\n`);
   for (let run = 1; run <= runs; run += 1) {
     try {
+      const modelOptions = {
+        ...(options.model ? { model: options.model } : {}),
+        ...(options.effort ? { effort: options.effort } : {})
+      };
+      const prepare = warm
+        ? { id: `prepare-${Date.now()}`, action: "prepare", provider, ...modelOptions }
+        : null;
       const { elapsedMs, firstPartialMs, response } = await sendToNativeHost({
         id: `bench-${Date.now()}`,
         action: "translate",
@@ -56,9 +67,8 @@ for (const config of configs) {
         sourceLang: "en",
         targetLang: "ro",
         stream,
-        ...(options.model ? { model: options.model } : {}),
-        ...(options.effort ? { effort: options.effort } : {})
-      });
+        ...modelOptions
+      }, { prepare, ...(launcherPath ? { launcherPath } : {}) });
       if (!response.ok) {
         failure = `${response.errorCode}: ${response.message}`;
         process.stdout.write(`  run ${run}: failed (${failure})\n`);

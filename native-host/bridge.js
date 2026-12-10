@@ -1,7 +1,7 @@
 import { createDefaultProviders } from "./providers.js";
 
 export const MAX_TEXT_LENGTH = 2_000;
-export const SUPPORTED_ACTIONS = new Set(["translate", "explain"]);
+export const SUPPORTED_ACTIONS = new Set(["translate", "explain", "prepare"]);
 export const SUPPORTED_PROVIDERS = new Set(["codex", "claude"]);
 export const SUPPORTED_EFFORTS = {
   codex: new Set(["none", "minimal", "low", "medium", "high", "xhigh", "max"]),
@@ -35,11 +35,13 @@ export function validateNativeRequest(request) {
     throw new NativeRequestError("UNKNOWN_PROVIDER", "Unsupported translation provider.", id);
   }
 
-  if (typeof request.text !== "string" || request.text.trim().length === 0) {
+  // prepare starts the provider ahead of a translation and carries no text.
+  const needsText = request.action !== "prepare";
+  if (needsText && (typeof request.text !== "string" || request.text.trim().length === 0)) {
     throw new NativeRequestError("EMPTY_TEXT", "Select English text to translate.", id);
   }
 
-  const text = request.text.trim();
+  const text = typeof request.text === "string" ? request.text.trim() : "";
   if (text.length > MAX_TEXT_LENGTH) {
     throw new NativeRequestError(
       "TEXT_TOO_LARGE",
@@ -90,10 +92,14 @@ export function validateNativeRequest(request) {
   return validRequest;
 }
 
+// One set of providers per host process, so a process started by `prepare`
+// is still there for the `translate` that follows on the same connection.
+let sharedProviders = null;
+
 // With `stream: true` and an onPartial callback, partial translations are
 // reported as { id, type: "partial", text } before the final response.
 export async function handleNativeRequest(request, {
-  providers = createDefaultProviders(),
+  providers = (sharedProviders ??= createDefaultProviders()),
   onPartial,
   signal
 } = {}) {
@@ -109,6 +115,22 @@ export async function handleNativeRequest(request, {
   }
 
   const provider = providers[validRequest.provider];
+  if (validRequest.action === "prepare") {
+    // Only providers that can start ahead of time (Claude) do anything here.
+    let prepared = false;
+    try {
+      prepared = typeof provider?.prepare === "function" && Boolean(provider.prepare({
+        model: validRequest.model || "",
+        effort: validRequest.effort || "",
+        sourceLang: validRequest.sourceLang,
+        targetLang: validRequest.targetLang,
+        signal
+      }));
+    } catch {
+      prepared = false;
+    }
+    return { id: validRequest.id, ok: true, prepared };
+  }
   if (!provider || typeof provider[validRequest.action] !== "function") {
     return errorResponse(
       validRequest.id,

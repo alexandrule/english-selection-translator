@@ -149,10 +149,10 @@ test("content UI streams partial text over a port and enables copy when done", a
 
   const port = chrome.ports[0];
   assert.equal(port.name, "translate-selection");
-  assert.deepEqual(JSON.parse(JSON.stringify(port.posted[0])), {
-    type: "TRANSLATE_SELECTION",
-    text: "gains"
-  });
+  assert.deepEqual(JSON.parse(JSON.stringify(port.posted)), [
+    { type: "PREPARE_TRANSLATION", text: "gains" },
+    { type: "TRANSLATE_SELECTION", text: "gains" }
+  ]);
 
   port.emit({ type: "partial", text: "câști" });
   assert.equal(ui.elements.result.textContent, "câști");
@@ -164,6 +164,65 @@ test("content UI streams partial text over a port and enables copy when done", a
   assert.equal(ui.elements.result.dataset.state, "ok");
   assert.equal(ui.elements.copyButton.disabled, false);
   assert.equal(port.disconnected, true);
+});
+
+test("showing the RO button opens a port and asks the worker to prepare", async () => {
+  const { SelectionTranslatorContentLogic, SelectionTranslatorContentUi } = await loadUi();
+  const chrome = createFakeStreamingChrome();
+  const ui = SelectionTranslatorContentUi.createSelectionTranslatorUi({
+    document: new FakeDocument(),
+    window: createFakeWindow(),
+    chrome,
+    logic: SelectionTranslatorContentLogic,
+    translateTimeoutMs: 200
+  });
+
+  ui.updateSelectionUi();
+  ui.updateSelectionUi();
+
+  assert.equal(chrome.ports.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(chrome.ports[0].posted)), [
+    { type: "PREPARE_TRANSLATION", text: "gains" }
+  ]);
+  assert.equal(chrome.ports[0].disconnected, false);
+});
+
+test("hiding the RO button without a click closes the prepared port", async () => {
+  const { SelectionTranslatorContentLogic, SelectionTranslatorContentUi } = await loadUi();
+  const chrome = createFakeStreamingChrome();
+  const ui = SelectionTranslatorContentUi.createSelectionTranslatorUi({
+    document: new FakeDocument(),
+    window: createFakeWindow(),
+    chrome,
+    logic: SelectionTranslatorContentLogic,
+    translateTimeoutMs: 200
+  });
+
+  ui.updateSelectionUi();
+  ui.handleKeyUp({ key: "Escape" });
+
+  assert.equal(chrome.ports[0].disconnected, true);
+});
+
+test("the prepared port is replaced when the worker drops it before the click", async () => {
+  const { SelectionTranslatorContentLogic, SelectionTranslatorContentUi } = await loadUi();
+  const chrome = createFakeStreamingChrome();
+  const ui = SelectionTranslatorContentUi.createSelectionTranslatorUi({
+    document: new FakeDocument(),
+    window: createFakeWindow(),
+    chrome,
+    logic: SelectionTranslatorContentLogic,
+    translateTimeoutMs: 200
+  });
+
+  ui.updateSelectionUi();
+  chrome.ports[0].workerDisconnect();
+  ui.elements.button.dispatchEvent(createFakeEvent("click", ui.elements.button));
+
+  assert.equal(chrome.ports.length, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(chrome.ports[1].posted)), [
+    { type: "TRANSLATE_SELECTION", text: "gains" }
+  ]);
 });
 
 test("closing the popup disconnects the streaming port", async () => {

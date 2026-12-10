@@ -1,7 +1,9 @@
 import {
   CONTEXT_MENU_ID,
   createContextMenuProperties,
+  createNativeSession,
   explainWordWithNativeHost,
+  prepareSelectionTranslation,
   runBridgeDiagnostic,
   translateContextMenuSelection,
   translateSelectionStreaming,
@@ -161,10 +163,14 @@ chrome.runtime.onConnect.addListener((port) => {
   }
 
   const abortController = new AbortController();
+  // The native host for this popup. The page opens the port when the RO button
+  // appears and asks to prepare, so Claude can start before the click.
+  const session = createNativeSession(connectNative);
   let open = true;
   port.onDisconnect.addListener(() => {
     open = false;
     abortController.abort();
+    session.close();
   });
 
   function post(message) {
@@ -179,11 +185,18 @@ chrome.runtime.onConnect.addListener((port) => {
   }
 
   port.onMessage.addListener((message) => {
+    if (message?.type === "PREPARE_TRANSLATION") {
+      prepareFromSelection(message, session).catch((error) => {
+        console.warn("[RO Translator] could not prepare the translation", error);
+      });
+      return;
+    }
     if (message?.type !== "TRANSLATE_SELECTION") {
       return;
     }
 
     streamFromSelection(message, {
+      session,
       signal: abortController.signal,
       onPartial: (text) => post({ type: "partial", text })
     })
@@ -317,7 +330,18 @@ async function translateFromSelection(message) {
   return result;
 }
 
-async function streamFromSelection(message, { signal, onPartial }) {
+async function prepareFromSelection(message, session) {
+  const { provider, model, effort } = getProviderOptions(await getSettings());
+  return prepareSelectionTranslation(message, {
+    provider,
+    model,
+    effort,
+    cache: translationCache,
+    session
+  });
+}
+
+async function streamFromSelection(message, { session, signal, onPartial }) {
   const { provider, model, effort } = getProviderOptions(await getSettings());
   const startedAt = Date.now();
 
@@ -328,6 +352,7 @@ async function streamFromSelection(message, { signal, onPartial }) {
     cache: translationCache,
     connectNative,
     sendNativeMessage,
+    session,
     onPartial,
     signal
   });
