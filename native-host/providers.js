@@ -239,6 +239,7 @@ export function createClaudeStreamParser() {
   let text = "";
   let finalText = null;
   let error = null;
+  let done = false;
 
   return {
     push(line) {
@@ -262,6 +263,7 @@ export function createClaudeStreamParser() {
       }
 
       if (event.type === "result") {
+        done = true;
         if (event.is_error || event.subtype !== "success") {
           error = typeof event.result === "string" && event.result
             ? event.result
@@ -275,6 +277,12 @@ export function createClaudeStreamParser() {
 
     error() {
       return error;
+    },
+
+    // True once the final `result` event arrived: the answer is complete even
+    // though the CLI process may take a while longer to exit.
+    done() {
+      return done;
     },
 
     result() {
@@ -292,6 +300,7 @@ export function createCodexStreamParser() {
   let text = "";
   let finalText = null;
   let error = null;
+  let done = false;
 
   function update(next) {
     if (typeof next !== "string" || next === text) {
@@ -316,6 +325,10 @@ export function createCodexStreamParser() {
           finalText = event.item.text;
         }
         return update(event.item.text);
+      }
+      if (event.type === "turn.completed") {
+        done = true;
+        return null;
       }
       if (event.type === "turn.failed") {
         error = event.error?.message || "Translation provider failed.";
@@ -344,6 +357,10 @@ export function createCodexStreamParser() {
       return error;
     },
 
+    done() {
+      return done;
+    },
+
     result() {
       const translation = (finalText ?? text).trim();
       if (!translation && error) {
@@ -364,6 +381,20 @@ async function runStreamingCommand({
   parser,
   onPartial
 }) {
+  // The CLI keeps running for a while after it reports the final answer, so
+  // stop waiting (and stop the process) as soon as the parser has the result.
+  const stop = new AbortController();
+  const forwardAbort = () => stop.abort();
+  if (signal?.aborted) {
+    stop.abort();
+  } else {
+    signal?.addEventListener?.("abort", forwardAbort, { once: true });
+  }
+  let markDone;
+  const answered = new Promise((resolve) => {
+    markDone = resolve;
+  });
+
   const lines = createLineSplitter((line) => {
     const partial = parser.push(line);
     if (partial !== null && typeof onPartial === "function") {
@@ -373,16 +404,31 @@ async function runStreamingCommand({
         // A failed relay must not break the translation.
       }
     }
+    if (parser.done?.()) {
+      markDone();
+    }
   });
 
-  const result = await runner({
+  const running = runner({
     command,
     args,
     input,
     timeoutMs,
-    signal,
+    signal: stop.signal,
     onStdout: (chunk) => lines.push(chunk)
   });
+  const outcome = await Promise.race([
+    running.then((result) => ({ result })),
+    answered.then(() => null)
+  ]);
+  signal?.removeEventListener?.("abort", forwardAbort);
+
+  if (outcome === null) {
+    stop.abort();
+    return parser.result();
+  }
+
+  const { result } = outcome;
   lines.flush();
 
   if (!result?.ok) {

@@ -156,6 +156,66 @@ test("Codex streaming adds --json before the stdin marker", async () => {
   assert.deepEqual(calls[0].args.slice(-2), ["--json", "-"]);
 });
 
+// A CLI that reports its answer and then keeps running until it is stopped.
+function lingeringRunner(lines) {
+  const calls = [];
+  return {
+    calls,
+    runner(call) {
+      calls.push(call);
+      return new Promise((resolve) => {
+        call.signal.addEventListener("abort", () => {
+          call.stopped = true;
+          resolve({ ok: false, errorCode: "CANCELLED", message: "Translation was cancelled." });
+        });
+        for (const line of lines) {
+          call.onStdout?.(`${line}\n`);
+        }
+      });
+    }
+  };
+}
+
+test("Claude streaming finishes on the result event without waiting for the CLI to exit", async () => {
+  const { calls, runner } = lingeringRunner([claudeDelta("Bună"), claudeResult("Bună ziua")]);
+  const result = await createClaudeProvider({ runner }).translateStream({ text: "Good day" });
+
+  assert.deepEqual(result, { ok: true, translation: "Bună ziua" });
+  assert.equal(calls[0].stopped, true);
+});
+
+test("Claude streaming returns an error result without waiting for the CLI to exit", async () => {
+  const { calls, runner } = lingeringRunner([claudeResult("Rate limited", true)]);
+  const result = await createClaudeProvider({ runner }).translateStream({ text: "Hi" });
+
+  assert.deepEqual(result, { ok: false, errorCode: "PROVIDER_ERROR", message: "Rate limited" });
+  assert.equal(calls[0].stopped, true);
+});
+
+test("Codex streaming finishes on turn.completed without waiting for the CLI to exit", async () => {
+  const { calls, runner } = lingeringRunner([
+    JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "Salut" } }),
+    JSON.stringify({ type: "turn.completed", usage: {} })
+  ]);
+  const result = await createCodexProvider({ runner }).translateStream({ text: "Hello" });
+
+  assert.deepEqual(result, { ok: true, translation: "Salut" });
+  assert.equal(calls[0].stopped, true);
+});
+
+test("streaming still stops the CLI when the caller cancels before the answer", async () => {
+  const controller = new AbortController();
+  const { calls, runner } = lingeringRunner([claudeDelta("Bu")]);
+  const pending = createClaudeProvider({ runner }).translateStream({
+    text: "Hi",
+    signal: controller.signal
+  });
+  controller.abort();
+
+  assert.equal((await pending).errorCode, "CANCELLED");
+  assert.equal(calls[0].stopped, true);
+});
+
 test("streaming returns the CLI failure when the process fails", async () => {
   const { runner } = streamingRunner([claudeDelta("Bu")], {
     ok: false,
