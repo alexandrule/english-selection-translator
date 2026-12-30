@@ -20,6 +20,16 @@ The built-in translator runs on your computer: [Bergamot](https://github.com/bro
 - The engine runs in an offscreen document that closes after 2 minutes without use, which frees its memory (about 300 MB).
 - Idioms are often translated word for word. Claude and Codex do better there.
 
+## Video Subtitles
+
+Click a word in the English subtitles of a video: the video pauses and the popup shows the word translated in its sentence, with `Save`. Closing the popup, or clicking the video, plays it again. This also works in full screen. Turn it off on the options page.
+
+- It works for videos that use the browser's own subtitles, and for players that draw their own: YouTube, Netflix, Vimeo, Video.js, JW Player, Shaka Player, Plyr, MediaElement.js, Vidstack, Bitmovin, ArtPlayer and DPlayer. To add a player, add the selector of its caption box to `PLAYER_CAPTIONS` in `extension/content_video.js`.
+- Subtitles marked as another language are left alone.
+- A sentence that runs over several subtitles is joined. YouTube, Netflix, Vimeo and some others only have the current subtitle in the page, so there the sentence ends with what has been shown so far.
+- The browser's own subtitles cannot be clicked, so the extension hides them and draws them again in the same place, without italics or colors. If something on the page covers them, the browser draws them again.
+- Videos inside a shadow root, as in some web components, are not found.
+
 ## Claude and Codex
 
 On a Mac, the options page can switch from the built-in translator to Claude Code or Codex. They need a small native host, which routes the selected text to `claude -p` or `codex exec`; only the selected text is sent, or the word and its sentence for word details. Both programs must already be installed and signed in.
@@ -65,6 +75,7 @@ After pulling new code, click the reload icon on the extension in `chrome://exte
 Web pages are not trusted, and neither is the text you select on them.
 
 - The button and popup react only to your own clicks and keys, not to page scripts, and the page cannot read the popup. Text that you select inside the popup is the exception: the page can read it, and the rest of the popup's text too, until the popup closes or starts another translation.
+- The words of video subtitles follow the same rule: only your own click opens the popup. The page writes the subtitles, so the extension uses them as plain text only.
 - Claude runs without tools. Codex runs with its command, image, app, plugin and web tools off, and without your `config.toml`, so your MCP servers stay out. Only `model`, `model_provider`, `openai_base_url` and `cli_auth_credentials_store` are taken from it; a custom `[model_providers]` table is not supported.
 - This needs a recent Codex (checked from 0.140 to 0.180). An older one is refused with `PROVIDER_OUTDATED` instead of running unprotected.
 

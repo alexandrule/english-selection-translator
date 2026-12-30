@@ -638,6 +638,67 @@ test("selecting shows the button while the user is still dragging", async () => 
   assert.equal(ui.elements.button.hidden, false);
 });
 
+test("a word of a video caption opens the popup with its sentence", async () => {
+  const { ui, window, chrome } = await createPlacedUi();
+  const { showWord, elements } = ui;
+  const closed = [];
+  const requests = [];
+  chrome.runtime.sendMessage = (message) => requests.push(message);
+  const word = (text, start) => ({
+    text,
+    sentence: "She walked along the bank.",
+    start,
+    anchor: { getBoundingClientRect: () => fakeRect(100, 400, 60, 40) },
+    onClose: () => closed.push(text)
+  });
+  // Whatever the page has selected plays no part.
+  window.text = "";
+
+  showWord(word("bank", 21));
+  assert.equal(elements.original.textContent, "bank");
+  assert.equal(px(elements.popup.style.top), 400 - 8 - 200);
+  const request = requests.find(({ type }) => type === "TRANSLATE_SELECTION");
+  assert.deepEqual([request.text, request.sentence, request.start], ["bank", "She walked along the bank.", 21]);
+  ui.updateSelectionUi();
+  assert.equal(elements.popup.hidden, false);
+
+  showWord(word("along", 11));
+  assert.equal(elements.original.textContent, "along");
+  assert.deepEqual(closed, []);
+
+  ui.handleKeyUp({ ...createFakeEvent("keyup", new FakeElement("p")), key: "Escape" });
+  assert.equal(elements.popup.hidden, true);
+  assert.deepEqual(closed, ["along"]);
+  ui.hidePopup();
+  assert.deepEqual(closed, ["along"]);
+});
+
+test("the popup moves into a full-screen player and back", async () => {
+  const { ui, document } = await createPlacedUi();
+  const calls = [];
+  const player = new FakeElement("div");
+  ui.updateSelectionUi();
+  ui.showPopup("câștiguri");
+  const [host] = document.documentElement.children;
+  host.showPopover = () => calls.push("popover");
+  ui.elements.dialog.showModal = () => calls.push("dialog");
+
+  document.fullscreenElement = player;
+  ui.handleFullscreenChange();
+  assert.equal(host.parentNode, player);
+  assert.deepEqual(calls, ["popover"]);
+
+  // A full-screen video cannot hold the popup.
+  document.fullscreenElement = Object.assign(new FakeElement("video"), { nodeName: "VIDEO" });
+  ui.handleFullscreenChange();
+  assert.equal(host.parentNode, document.documentElement);
+  assert.deepEqual(calls, ["popover", "popover", "dialog"]);
+
+  document.fullscreenElement = null;
+  ui.handleFullscreenChange();
+  assert.equal(host.popover, null);
+});
+
 function clickSave(ui) {
   ui.elements.saveButton.dispatchEvent(createFakeEvent("click", ui.elements.saveButton));
 }
@@ -679,7 +740,7 @@ async function createPlacedUi() {
     logic: SelectionTranslatorContentLogic,
     translateTimeoutMs: 200
   });
-  return { ui, window, chrome };
+  return { ui, window, document, chrome };
 }
 
 function fakeRect(left, top, width, height) {

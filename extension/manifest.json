@@ -24,6 +24,7 @@
       "js": [
         "content_logic.js",
         "content_ui.js",
+        "content_video.js",
         "content_script.js"
       ],
       "css": [

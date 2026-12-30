@@ -11,6 +11,7 @@ const diagnosticsOutput = document.querySelector("#diagnostics-output");
 const clearCacheButton = document.querySelector("#clear-cache");
 const cacheSize = document.querySelector("#cache-size");
 const explainSavedWords = document.querySelector("#explain-saved-words");
+const translateSubtitles = document.querySelector("#translate-subtitles");
 const vocabulary = createVocabularyStore();
 const vocabularySize = document.querySelector("#vocabulary-size");
 const vocabularyStatus = document.querySelector("#vocabulary-status");
@@ -36,6 +37,7 @@ chrome.storage.sync.get(DEFAULT_SETTINGS, (settings) => {
   provider.value = settings.provider;
   fillLanguageOptions(targetLang, settings.targetLang);
   explainSavedWords.checked = settings.explainSavedWords;
+  translateSubtitles.checked = settings.translateSubtitles;
   for (const [name, field] of Object.entries(fields)) {
     field.value = settings[name] ?? "";
   }
@@ -136,7 +138,8 @@ function readForm() {
   const settings = {
     provider: provider.value,
     targetLang: targetLang.value,
-    explainSavedWords: explainSavedWords.checked
+    explainSavedWords: explainSavedWords.checked,
+    translateSubtitles: translateSubtitles.checked
   };
   for (const [name, field] of Object.entries(fields)) {
     settings[name] = field.value.trim();
