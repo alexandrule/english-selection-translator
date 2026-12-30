@@ -420,6 +420,44 @@ test("save sends the word once the translation is finished", async () => {
   assert.equal(ui.elements.saveButton.disabled, true);
 });
 
+test("the PDF reader saves words with the address of the PDF", async () => {
+  const { ui, window, chrome, logic } = await createPlacedUi();
+  const sent = [];
+  chrome.runtime.sendMessage = (message) => sent.push(message);
+  window.location = { href: "chrome-extension://abc/reader.html" };
+
+  for (const address of ["https://example.com/a.pdf", ""]) {
+    logic.pageAddress = address;
+    ui.updateSelectionUi();
+    ui.showPopup("câștiguri");
+    clickSave(ui);
+    assert.equal(sent.filter(({ type }) => type === "SAVE_WORD").at(-1).url, address);
+    ui.hidePopup();
+  }
+});
+
+test("over Chrome's PDF viewer the popup offers the PDF reader", async () => {
+  const { SelectionTranslatorContentLogic, SelectionTranslatorContentUi } = await loadUi();
+  for (const [contentType, count] of [["application/pdf", 1], ["text/html", 0]]) {
+    const document = new FakeDocument();
+    document.contentType = contentType;
+    const chrome = createFakeChrome();
+    const sent = [];
+    chrome.runtime.sendMessage = (message) => sent.push(message);
+    const ui = SelectionTranslatorContentUi.createSelectionTranslatorUi({
+      document, window: createFakeWindow(), chrome, logic: SelectionTranslatorContentLogic
+    });
+    ui.updateSelectionUi();
+    ui.showPopup("câștiguri");
+    const button = findElement(ui.elements.popup, '[data-action="open-reader"]');
+    assert.equal(button ? 1 : 0, count);
+    if (button) {
+      button.dispatchEvent(createFakeEvent("click", button));
+      assert.equal(sent.at(-1).type, "OPEN_PDF");
+    }
+  }
+});
+
 test("a word translated in its sentence shows and saves that sentence", async () => {
   const { ui, window, chrome } = await createPlacedUi();
   const saved = [];
@@ -679,7 +717,7 @@ async function createPlacedUi() {
     logic: SelectionTranslatorContentLogic,
     translateTimeoutMs: 200
   });
-  return { ui, window, chrome };
+  return { ui, window, chrome, logic: SelectionTranslatorContentLogic };
 }
 
 function fakeRect(left, top, width, height) {

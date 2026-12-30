@@ -1,0 +1,197 @@
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  margin: 0;
+  background: #e2e8f0;
+  color: #0f172a;
+  font: 15px/1.45 system-ui, sans-serif;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  padding: 8px 16px;
+  border-bottom: 1px solid #cbd5e1;
+  background: #f8fafc;
+}
+
+h1 {
+  flex: 1 1 160px;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#controls,
+nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+nav {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  gap: 16px;
+}
+
+a {
+  color: #0f766e;
+}
+
+button,
+input {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:hover {
+  border-color: #0f766e;
+}
+
+:focus-visible {
+  outline: 2px solid #0f766e;
+  outline-offset: 2px;
+}
+
+#page {
+  width: 64px;
+  text-align: right;
+}
+
+#page-count {
+  margin-right: 12px;
+}
+
+#zoom-fit {
+  min-width: 72px;
+}
+
+.primary {
+  min-height: 48px;
+  padding: 0 28px;
+  border-color: #0f766e;
+  background: #0f766e;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.primary:hover {
+  background: #115e59;
+}
+
+#notice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin: 0;
+  padding: 8px 16px;
+  background: #fef3c7;
+}
+
+#viewer-area {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+#container {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  outline: none;
+}
+
+#viewer .page {
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+}
+
+#start {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: 10vh 20px 40px;
+  text-align: center;
+}
+
+#start > * {
+  width: min(560px, 100%);
+  margin: 0 auto 20px;
+}
+
+#message {
+  padding: 16px 20px;
+  border-radius: 12px;
+  background: #ffffff;
+  font-size: 17px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+#password-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+#password {
+  flex: 1;
+  min-height: 48px;
+}
+
+#open-file {
+  padding: 40px 24px;
+  border: 2px dashed #94a3b8;
+  border-radius: 16px;
+}
+
+body.dropping #open-file {
+  border-color: #0f766e;
+  background: #ccfbf1;
+}
+
+body.dropping #container {
+  opacity: 0.4;
+}
+
+h2 {
+  margin: 0;
+  font-size: 24px;
+}
+
+.hint {
+  color: #475569;
+}
+
+#loading {
+  position: absolute;
+  top: 40%;
+  width: 100%;
+  margin: 0;
+  text-align: center;
+}

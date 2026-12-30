@@ -16,6 +16,7 @@ import { createEngine } from "./engine/engine.js";
 import { createBackgroundEngine, createEngineClient } from "./engine/engine_port.js";
 import { guessLanguage } from "./engine/languages.js";
 import { formatDue } from "./learn_logic.js";
+import { getReaderPath, looksLikePdf } from "./pdf_source.js";
 import { DEFAULT_SETTINGS, getProviderOptions } from "./settings.js";
 import { createTranslationCache } from "./translation_cache.js";
 import { createVocabularyStore } from "./vocabulary_store.js";
@@ -60,9 +61,15 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
 });
 
-chrome.action.onClicked.addListener(openLearnPage);
+chrome.action.onClicked.addListener(async (tab) => {
+  if (await showsPdf(tab)) {
+    openReader(tab.url, tab);
+  } else {
+    openLearnPage();
+  }
+});
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "PING_TRANSLATOR_WORKER") {
     sendResponse({
       ok: true,
@@ -70,6 +77,19 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       version: chrome.runtime.getManifest?.().version || "unknown",
       at: new Date().toISOString()
     });
+    return false;
+  }
+
+  if (message?.type === "PDF_SHOWN") {
+    // For this tab only; both go away when it shows another page.
+    chrome.action.setBadgeText({ tabId: sender.tab.id, text: "PDF" });
+    chrome.action.setTitle({ tabId: sender.tab.id, title: "Open this PDF in the reader to translate it" });
+    return false;
+  }
+
+  if (message?.type === "OPEN_PDF") {
+    // A PDF inside another page opens next to that page.
+    openReader(sender.url, sender.frameId === 0 ? sender.tab : null);
     return false;
   }
 
@@ -355,6 +375,28 @@ async function openLearnPage() {
   await chrome.tabs.create({ url });
 }
 
+async function showsPdf(tab) {
+  try {
+    const answer = await chrome.tabs.sendMessage(tab.id, { type: "IS_PDF" }, { frameId: 0 });
+    if (typeof answer === "boolean") {
+      return answer;
+    }
+  } catch {
+    // The tab was open before the extension was installed, or is not a web page.
+  }
+  return looksLikePdf(tab.url);
+}
+
+// Replaces the PDF in its tab, so that Back returns to it.
+async function openReader(url, tab = null) {
+  const readerUrl = chrome.runtime.getURL(getReaderPath(url));
+  if (tab && !url.startsWith("blob:")) {
+    await chrome.tabs.update(tab.id, { url: readerUrl });
+  } else {
+    await chrome.tabs.create({ url: readerUrl });
+  }
+}
+
 async function runDiagnostic(message) {
   const settings = await getSettings();
   const saved = getProviderOptions({
@@ -467,6 +509,10 @@ async function translateContextSelection(info, tab) {
       sendNativeMessage,
       sendTabMessage
     });
+    if (result.shown === false && looksLikePdf(info.pageUrl)) {
+      await openReader(info.pageUrl);
+      return;
+    }
     logTranslationResult("context-menu", provider, startedAt, result.result || result);
   } catch (error) {
     console.error("[Selection Translator] context menu translation failed", error);

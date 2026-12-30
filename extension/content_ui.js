@@ -154,12 +154,14 @@
 
     function handleRuntimeMessage(message, _sender, sendResponse) {
       if (message?.type === "SHOW_TRANSLATION_LOADING") {
-        selectedText = logic.normalizeSelectedText(message.originalText || selectedText);
+        // In a PDF, Chrome's text still has the hyphens of the line ends.
+        selectedText = (logic.readsPdf && logic.getSelectedText(window)) ||
+          logic.normalizeSelectedText(message.originalText || selectedText);
         closePort();
         startPendingRequest();
         contextRequestId = message.requestId ?? null;
         showPopup("Translating...", false, { loading: true });
-        sendResponse?.({ ok: true, ...getContext() });
+        sendResponse?.({ ok: true, text: selectedText, ...getContext() });
         return true;
       }
 
@@ -673,7 +675,8 @@
           translation: elements.result.textContent,
           sentence: getSentenceToSave(),
           sentenceTranslation,
-          url: window.location?.href || "",
+          // The PDF reader sets the address of its PDF.
+          url: logic.pageAddress ?? (window.location?.href || ""),
           title: document.title || ""
         }, (response) => finish(chrome.runtime.lastError ? null : response));
       } catch {
@@ -702,6 +705,10 @@
       }
       if ((action === "save" || action === "save-new") && !actionButton.disabled) {
         saveWord(actionButton);
+        return;
+      }
+      if (action === "open-reader") {
+        chrome.runtime.sendMessage({ type: "OPEN_PDF" });
         return;
       }
       if (action === "copy" && !actionButton.disabled) {
@@ -814,6 +821,15 @@
       closeButton.title = "Close";
       closeButton.textContent = "Close";
 
+      if (document.contentType === "application/pdf") {
+        // Chrome's viewer lets only the right-click menu see selected text.
+        const readerButton = document.createElement("button");
+        readerButton.type = "button";
+        readerButton.dataset.action = "open-reader";
+        readerButton.title = "Open this PDF where a click on the button next to the text is enough";
+        readerButton.textContent = "Open in reader";
+        actions.append(readerButton);
+      }
       actions.append(saveNewButton, saveButton, copyButton, closeButton);
       originalBox.append(original);
       resultBox.append(result);

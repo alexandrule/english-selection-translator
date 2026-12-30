@@ -22,6 +22,18 @@ The built-in translator runs on your computer: [Bergamot](https://github.com/bro
 - In Chrome the engine runs in an offscreen document that closes after 2 minutes without use, which frees its memory (about 300 MB). In Firefox it runs in the background page.
 - Idioms are often translated word for word. Claude and Codex do better there.
 
+## PDFs
+
+Chrome's PDF viewer does not let extensions read a selection, so PDFs open in the extension's own reader. There the button, popup and Save work as on a web page.
+
+- When a tab shows a PDF, the toolbar icon says `PDF`. Click it to open that PDF in the reader; Back returns to Chrome's viewer.
+- Or right-click selected text in Chrome's viewer and choose `Translate selection`. The popup translates it without its sentence and has an `Open in reader` button.
+- For a file on your computer, click the toolbar icon, then `Read a PDF`, and choose the file or drop it on the page. To open such files with the icon too, turn on "Allow access to file URLs" for the extension in `chrome://extensions`.
+
+A PDF has no sentences, only pieces of text placed on a page. The reader works out lines, columns and paragraphs from their positions and joins words broken at the end of a line. This can go wrong in tables, formulas and lists of references. Scanned pages without text cannot be translated.
+
+Saved words keep the address of the PDF. Words from a file you chose or dropped have none.
+
 ## Claude and Codex
 
 On a Mac, the options page can switch from the built-in translator to Claude Code or Codex. They need a small native host, which routes the selected text to `claude -p` or `codex exec`; only the selected text is sent, or the word and its sentence for word details. Both programs must already be installed and signed in.
@@ -67,6 +79,7 @@ After pulling new code, click the reload icon on the extension in `chrome://exte
 Web pages are not trusted, and neither is the text you select on them.
 
 - The button and popup react only to your own clicks and keys, not to page scripts, and the page cannot read the popup. Text that you select inside the popup is the exception: the page can read it, and the rest of the popup's text too, until the popup closes or starts another translation.
+- The PDF reader opens only `http`, `https` and `file` addresses, and web pages cannot open or embed it. Scripts inside PDFs do not run. It downloads the PDF with your cookies for that site, so PDFs behind a login work; this is why the extension has access to all sites in `host_permissions`.
 - Claude runs without tools. Codex runs with its command, image, app, plugin and web tools off, and without your `config.toml`, so your MCP servers stay out. Only `model`, `model_provider`, `openai_base_url` and `cli_auth_credentials_store` are taken from it; a custom `[model_providers]` table is not supported.
 - This needs a recent Codex (checked from 0.140 to 0.180). An older one is refused with `PROVIDER_OUTDATED` instead of running unprotected.
 
@@ -101,5 +114,6 @@ The benchmark reports time to first text and time to the finished translation.
 
 - The native host supports macOS user-level Chrome registration.
 - The engine and its models are licensed under MPL 2.0; see `extension/engine/vendor/`.
+- The PDF reader uses [PDF.js](https://github.com/mozilla/pdf.js) under Apache License 2.0; see `extension/vendor/pdfjs/`.
 - No localhost HTTP server is opened.
 - No API keys are stored in the extension.
