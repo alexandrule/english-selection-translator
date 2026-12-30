@@ -59,6 +59,27 @@ To update, pull the new code, run `npm run safari` and press Run.
 
 Long-press a word and tap the button below it. On a phone the popup is a sheet at the bottom of the screen, or at the top when the word is in the lower half. The button and popup keep their size when the page is zoomed or shown shrunk.
 
+## Android App
+
+Chrome for Android runs no extensions, so `android/` holds an app with the same translator, popup and saved words. It needs Android 8 or newer with an up-to-date Android System WebView, has no ads or tracking and asks for no permission but the internet.
+
+- In any app, select text and choose `Translate offline` in the menu that appears. The translation opens in a sheet over that app. Android passes on only the selected text, so a single word is translated without its sentence, and the sheet says so. Select the whole sentence and tap a word in the sheet to get its meaning there.
+- Share a page from your browser to the app, or type its address, to read it in the app. There a long-pressed word is translated in its sentence, and the words of video subtitles can be tapped, as with the extension. You are not signed in there as in your browser.
+- The first screen has the language, the saved words with their practice, and `Export` and `Import`, which use the same file as the extension.
+
+Everything but the web pages works offline once the language is downloaded. The translator takes 250 to 550 MB of memory. It stops after 2 minutes without use, or 1 minute after you leave the app.
+
+To build it, install the Android SDK (platform 36), set `ANDROID_HOME` and run:
+
+```bash
+./android/gradlew -p android assembleDebug   # android/app/build/outputs/apk/debug/app-debug.apk
+./android/gradlew -p android testDebugUnitTest lintDebug
+```
+
+The build needs Java 17 and Node.js 20 or newer. It copies the shared files from `extension/`; the app's own pages are in `android/web/`. The first build downloads from `services.gradle.org` (which leads to GitHub), `dl.google.com` and `repo.maven.apache.org`. `assembleRelease` gives an unsigned APK, about 2 MB; there is no signing key in this repository.
+
+The app's pages have an address of their own, `https://selection-translator.invalid`, which exists only inside the app. A small `chrome.*` replacement, `android/web/chrome_api.js`, connects them, and the extension's background worker runs as it is in a hidden page. Not supported in the reader: text inside frames from other sites, PDFs and downloads.
+
 ## PDFs
 
 Chrome's PDF viewer does not let extensions read a selection, so PDFs open in the extension's own reader. There the button, popup and Save work as on a web page.
@@ -128,6 +149,7 @@ Web pages are not trusted, and neither is the text you select on them.
 - The button and popup react only to your own clicks and keys, not to page scripts, and the page cannot read the popup. Text that you select inside the popup is the exception: the page can read it, and the rest of the popup's text too, until the popup closes or starts another translation.
 - The PDF reader opens only `http`, `https` and `file` addresses, and web pages cannot open or embed it. Scripts inside PDFs do not run. It downloads the PDF with your cookies for that site, so PDFs behind a login work; this is why the extension has access to all sites in `host_permissions`.
 - The words of video subtitles follow the same rule: only your own click opens the popup. The page writes the subtitles, so the extension uses them as plain text only.
+- In the Android app the button, popup and saved words are in a second, transparent WebView over the page. The page's own WebView has no way to call the app. After you touch the page, the app asks it what is selected and takes the answer as plain text only, so a page can offer a wrong text but cannot press the button, read a translation or save a word. The app's own pages can load nothing from the internet but the models.
 - Claude runs without tools. Codex runs with its command, image, app, plugin and web tools off, and without your `config.toml`, so your MCP servers stay out. Only `model`, `model_provider`, `openai_base_url` and `cli_auth_credentials_store` are taken from it; a custom `[model_providers]` table is not supported.
 - This needs a recent Codex (checked from 0.140 to 0.180). An older one is refused with `PROVIDER_OUTDATED` instead of running unprotected.
 

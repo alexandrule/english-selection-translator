@@ -1,0 +1,73 @@
+import groovy.json.JsonSlurper
+
+plugins {
+    id 'com.android.application' version '8.13.0'
+}
+
+def repository = rootDir.parentFile
+def extensionVersion = new JsonSlurper().parse(new File(repository, 'extension/manifest.json')).version
+// 0.5.0 becomes 500.
+def (major, minor, patch) = extensionVersion.tokenize('.')*.toInteger()
+
+android {
+    namespace = 'com.alexandrule.selectiontranslator'
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = 'com.alexandrule.selectiontranslator'
+        minSdk = 26
+        targetSdk = 36
+        versionName = extensionVersion
+        versionCode = major * 10_000 + minor * 100 + patch
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+
+    testOptions {
+        unitTests.includeAndroidResources = true
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.16.1'
+}
+
+// The web files shared with the extension are copied from there on every build.
+abstract class WebAssets extends DefaultTask {
+    @Input
+    abstract Property<String> getRepository()
+
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract ConfigurableFileCollection getSources()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutput()
+
+    @Inject
+    abstract ExecOperations getExec()
+
+    @TaskAction
+    void copy() {
+        exec.exec {
+            commandLine 'node', "${repository.get()}/tools/android-assets.js", output.dir('web').get().asFile
+        }
+    }
+}
+
+def webAssets = tasks.register('webAssets', WebAssets) {
+    it.repository = repository.path
+    sources.from(
+        new File(repository, 'extension'),
+        new File(repository, 'android/web'),
+        new File(repository, 'tools/android-assets.js')
+    )
+}
+
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    variant.sources.assets.addGeneratedSourceDirectory(webAssets) { it.output }
+}

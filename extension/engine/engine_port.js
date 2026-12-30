@@ -2,6 +2,8 @@
 
 export const ENGINE_PORT = "translation-engine";
 const HOST_PAGE = "engine/engine_host.html";
+// Frees the memory when nobody has translated for a while.
+export const IDLE_MS = 2 * 60_000;
 
 // The engine's side: answers one request per message.
 export function serveEngine(port, engine, onActivity = () => {}) {
@@ -60,13 +62,20 @@ export function listenForPorts(engine, { chrome = globalThis.chrome, onActivity 
 // For browsers without offscreen documents, like Firefox: their background
 // page runs the engine itself. It cannot open a port to itself, so it talks to
 // the engine over a pair of plain objects.
-export function createBackgroundEngine(engine, { chrome = globalThis.chrome } = {}) {
-  listenForPorts(engine, { chrome });
+export function createBackgroundEngine(engine, { chrome = globalThis.chrome, idleMs = IDLE_MS } = {}) {
+  let idleTimer = null;
+  const onActivity = () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => engine.stop(), idleMs);
+    // Lets tests in Node end.
+    idleTimer.unref?.();
+  };
+  listenForPorts(engine, { chrome, onActivity });
   return createEngineClient({
     chrome,
     connect() {
       const [client, server] = createPortPair();
-      serveEngine(server, engine);
+      serveEngine(server, engine, onActivity);
       return client;
     }
   });

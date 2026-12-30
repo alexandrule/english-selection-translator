@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Selection Translator</string>
+    <!-- In the menu of other apps for selected text. -->
+    <string name="translate">Translate offline</string>
+    <string name="close">Close</string>
+    <string name="open_in_browser">Open in browser</string>
+    <string name="not_a_page">This file cannot be shown here.</string>
+    <string name="no_browser">There is no browser on this phone.</string>
+    <string name="no_files_app">There is no app to choose files with.</string>
+    <string name="old_webview">Update “Android System WebView” in the Play Store. This version is too old for the translator.</string>
+</resources>
