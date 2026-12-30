@@ -1,6 +1,6 @@
 # English Selection Translator
 
-Select English text on any web page and click the button next to it to read it in your language. A Chrome extension: free, works offline and needs no account.
+Select English text on any web page and click the button next to it to read it in your language. An extension for Chrome, Firefox and Safari: free, works offline and needs no account.
 
 ## Install
 
@@ -12,15 +12,48 @@ Tabs that were already open need a refresh before the button appears in them.
 
 For Firefox 140 or newer, run `npm run build`, open `about:debugging#/runtime/this-firefox`, click `Load Temporary Add-on` and choose `dist/firefox/manifest.json`. Firefox removes it when it closes, until the add-on is signed by Mozilla. The same command writes a zip per browser for the stores. Claude and Codex work in Chrome only.
 
+For Safari on iPhone, iPad and Mac, see [Safari](#safari).
+
 ## How It Translates
 
 The built-in translator runs on your computer: [Bergamot](https://github.com/browsermt/bergamot-translator), the engine behind Firefox's translations, compiled to WebAssembly, with Mozilla's models from English into 57 languages. The text you select never leaves the computer.
 
 - A word is translated in its sentence, so "bank" in "the bank of the river" becomes the right word. The popup shows the translated sentence with the word highlighted. When the engine cannot tell which word of the translation matches, the popup shows the whole sentence.
 - Longer text appears piece by piece, up to 10,000 characters at a time.
-- Models come from Mozilla's public storage, are checked against the SHA-256 in `extension/engine/models.js` and are kept in the browser's cache storage. `node tools/update-models.js` writes that file again from Mozilla's current list.
-- In Chrome the engine runs in an offscreen document that closes after 2 minutes without use, which frees its memory (about 300 MB). In Firefox it runs in the background page.
+- Models come from Mozilla's public storage, are checked against the SHA-256 in `extension/engine/models.js` and are kept in the browser's cache storage, in Safari in a database. `node tools/update-models.js` writes that file again from Mozilla's current list.
+- In Chrome the engine runs in an offscreen document that closes after 2 minutes without use, which frees its memory (about 300 MB). In Firefox and Safari it runs in the background page.
 - Idioms are often translated word for word. Claude and Codex do better there.
+
+## Safari
+
+Safari takes extensions only inside an app. Apple's Xcode makes that app from this repository, on a Mac. It needs Safari 26 or newer, because older versions refuse to run the translation engine.
+
+1. Install Xcode from the App Store and open it once. Let it add iOS when it asks.
+2. Run `npm run safari`. It builds `dist/safari`, makes the project in `safari-app/` and opens it in Xcode.
+3. In Xcode, add your Apple account under Settings > Accounts. Then click the blue project icon, open `Signing & Capabilities` and choose your team for each of the four targets.
+4. At the top, choose `Selection Translator (iOS)` and your iPhone or iPad, connected by cable, or `Selection Translator (macOS)` and `My Mac`. Press Run.
+
+On the iPhone or iPad:
+
+1. Turn on Settings > Privacy & Security > Developer Mode, which appears once the device was connected to Xcode, and press Run again.
+2. If the app does not open, trust your account under Settings > General > VPN & Device Management.
+3. Turn on the extension under Settings > Apps > Safari > Extensions.
+4. In Safari, tap the button next to the address, then `Selection Translator`. Choose your language, press `Start` and allow the extension on every website. Without that, Safari also blocks the download of the language.
+5. Long-press a word on any page and tap the button below it.
+
+On a Mac, turn on the extension in Safari > Settings > Extensions, then click its icon in the toolbar.
+
+With a free Apple account the app stops on an iPhone or iPad after 7 days; press Run again to renew it. The [Apple Developer Program](https://developer.apple.com/programs/) removes this limit and is needed for TestFlight and the App Store. Members can also upload the zip that `npm run build` writes to App Store Connect, which makes the app without a Mac.
+
+What is different in Safari:
+
+- Claude and Codex are not offered, because Safari cannot start programs on the computer.
+- iPhone and iPad have no right-click menu entry, and extensions cannot read local files by themselves: choose the PDF in the reader.
+- An iPhone plays many videos in its own full-screen player, where subtitles cannot be clicked. Players that play inside the page work.
+- The engine needs about 300 MB of memory, or 600 MB for Japanese, Korean and Chinese. An older iPhone may stop it for that; the next translation starts it again. Safari closes it after about half a minute without use.
+- Your saved words can be lost when the app is removed or signed by another account. Export them first.
+
+To update, pull the new code, run `npm run safari` and press Run.
 
 ## Phones and Touch Screens
 

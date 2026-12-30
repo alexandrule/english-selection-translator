@@ -12,6 +12,7 @@ fillLanguageOptions(
   $("language"),
   targetLang || guessLanguage([...navigator.languages, chrome.i18n.getUILanguage()])
 );
+let hasAccess = await mayUseSites("contains");
 await showSize();
 $("language").addEventListener("change", showSize);
 
@@ -20,6 +21,10 @@ $("setup").addEventListener("submit", async (event) => {
   const language = $("language").value;
   if (!language) {
     return;
+  }
+  if (!hasAccess) {
+    // Asked first, because Safari accepts the question only right after a press.
+    hasAccess = await mayUseSites("request");
   }
   await chrome.storage.sync.set({ targetLang: language, provider: "local" });
   setBusy(true);
@@ -31,8 +36,10 @@ $("setup").addEventListener("submit", async (event) => {
   });
   setBusy(false);
   if (!result.ok) {
-    $("status").textContent =
-      "Could not download the language. Check your internet connection and try again.";
+    $("status").textContent = hasAccess
+      ? "Could not download the language. Check your internet connection and try again."
+      : "The extension needs your permission to use websites, also to download the language. " +
+        "Press Start again and allow it, or allow it in the browser's settings for extensions.";
     return;
   }
   $("status").textContent = `Ready. ${getLanguageLabel(language)} now works offline too.`;
@@ -40,6 +47,16 @@ $("setup").addEventListener("submit", async (event) => {
   $("button-label").textContent = language.split("-")[0].toUpperCase();
   $("try").hidden = false;
 });
+
+// Some browsers let the person choose the sites an extension may use. That
+// includes the one the languages come from.
+async function mayUseSites(action) {
+  try {
+    return await chrome.permissions[action]({ origins: ["<all_urls>"] });
+  } catch {
+    return false;
+  }
+}
 
 function setBusy(busy) {
   button.disabled = busy;

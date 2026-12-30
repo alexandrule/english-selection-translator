@@ -1,13 +1,26 @@
 // extension/manifest.json is Chrome's, so that the folder loads as it is.
 export function createManifest(source, browser) {
-  if (browser !== "firefox") {
+  if (browser === "chrome") {
     return source;
   }
   const { key, minimum_chrome_version, background, permissions, ...manifest } = source;
   return {
     ...manifest,
-    permissions: permissions.filter((permission) => permission !== "offscreen"),
+    permissions: permissions.filter((permission) => !UNUSED_PERMISSIONS[browser].includes(permission)),
+    // These browsers have a background page, which runs the engine itself.
     background: { scripts: [background.service_worker], type: background.type },
+    ...BROWSERS[browser]
+  };
+}
+
+const UNUSED_PERMISSIONS = {
+  firefox: ["offscreen"],
+  // Claude and Codex need a program on the computer that Safari cannot start.
+  safari: ["offscreen", "nativeMessaging"]
+};
+
+const BROWSERS = {
+  firefox: {
     browser_specific_settings: {
       gecko: {
         id: "selection-translator@alexandrule",
@@ -16,5 +29,11 @@ export function createManifest(source, browser) {
       },
       gecko_android: { strict_min_version: "142.0" }
     }
-  };
-}
+  },
+  safari: {
+    // Older versions ignore 'wasm-unsafe-eval' and so refuse to run the engine.
+    browser_specific_settings: { safari: { strict_min_version: "26.0" } },
+    // The app made from this folder takes its icon from here too.
+    icons: Object.fromEntries([48, 96, 128, 256, 512, 1024].map((size) => [size, `icons/icon-${size}.png`]))
+  }
+};
