@@ -270,6 +270,8 @@
     },
     storage: { sync: createArea("sync"), local: createArea("local"), onChanged },
     i18n: { getUILanguage: () => navigator.language },
+    // The app reaches what it needs without asking for it.
+    permissions: { contains: async () => true, request: async () => true },
     action: {
       onClicked: createEvent(),
       setBadgeText: ignore,
