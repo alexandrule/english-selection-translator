@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Selection Translator</title>
+    <link rel="stylesheet" href="../welcome.css">
+    <link rel="stylesheet" href="app.css">
+    <link rel="stylesheet" href="home.css">
+    <script src="chrome_api.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Understand English in any app</h1>
+
+      <form id="setup">
+        <label for="language">Translate English into</label>
+        <div class="row">
+          <select id="language" required></select>
+          <button type="submit">Start</button>
+        </div>
+        <p id="size" class="hint"></p>
+        <progress id="progress" max="1" value="0" aria-label="Download" hidden></progress>
+        <p id="status" role="status" aria-live="polite"></p>
+      </form>
+
+      <div id="ready" hidden>
+        <section>
+          <h2>Saved words</h2>
+          <p id="word-count"></p>
+          <a id="learn" class="button" href="../learn.html">Practise</a>
+          <p class="hint">Words stay on this phone. Removing the app deletes them, so export a copy now and then. The browser extension reads the same file.</p>
+          <div class="row">
+            <button id="export" class="plain" type="button">Export</button>
+            <button id="import" class="plain" type="button">Import</button>
+          </div>
+          <p id="file-status" role="status" aria-live="polite"></p>
+        </section>
+
+        <section>
+          <h2><label for="address">Read a web page</label></h2>
+          <form id="open" class="row" novalidate>
+            <input id="address" type="url" inputmode="url" placeholder="example.com" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="go">
+            <button type="submit">Open</button>
+          </form>
+          <p id="open-error" class="error" role="alert"></p>
+          <p class="hint">Long-press a word on the page, then tap the button below it. From your browser, share a page to this app to read it here.</p>
+        </section>
+
+        <section>
+          <h2>In other apps</h2>
+          <p>Select text, open the menu that appears (often behind ⋮) and choose <strong>Translate offline</strong>. For a word in its right meaning, select its whole sentence, then tap the word.</p>
+        </section>
+      </div>
+
+      <!-- welcome.js shows this after a download. -->
+      <div id="try" hidden><span id="button-label"></span></div>
+    </main>
+    <script type="module" src="../welcome.js"></script>
+    <script type="module" src="home.js"></script>
+  </body>
+</html>

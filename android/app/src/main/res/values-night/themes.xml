@@ -1,0 +1,9 @@
+<resources>
+    <!-- WebViews also tell their pages from this whether it is dark. -->
+    <style name="App" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:colorAccent">#5EEAD4</item>
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:statusBarColor">@color/background</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+    </style>
+</resources>

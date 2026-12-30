@@ -1,0 +1,15 @@
+<!-- Lines of text with one word selected. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M36,38H72M36,70H60"
+        android:strokeWidth="6"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#FF5EEAD4"
+        android:pathData="M37,47H61A7,7 0,0 1,61 61H37A7,7 0,0 1,37 47Z" />
+</vector>

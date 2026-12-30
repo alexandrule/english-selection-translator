@@ -1,0 +1,73 @@
+/* On top of the extension's welcome.css and learn.css. */
+body {
+  -webkit-tap-highlight-color: transparent;
+}
+
+main {
+  margin-top: 24px;
+}
+
+/* The app has no PDF reader. */
+nav a[href="reader.html"],
+kbd {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+  }
+
+  body {
+    background: #0f172a;
+    color: #e2e8f0;
+  }
+
+  a {
+    color: #5eead4;
+  }
+
+  .hint,
+  #ratings small {
+    color: #cbd5e1;
+  }
+
+  .error,
+  .word-actions .danger {
+    color: #fca5a5;
+  }
+
+  #card,
+  #review-empty,
+  select,
+  input,
+  button {
+    border-color: #475569;
+    background: #1e293b;
+    color: inherit;
+  }
+
+  #card-sentence {
+    color: #cbd5e1;
+  }
+
+  #card-translation {
+    color: #5eead4;
+  }
+
+  #card-answer,
+  #word-list li {
+    border-color: #334155;
+  }
+
+  mark {
+    background: #134e4a;
+    color: #ccfbf1;
+  }
+
+  .primary {
+    border-color: #0f766e;
+    background: #0f766e;
+    color: #ffffff;
+  }
+}
