@@ -522,6 +522,8 @@ function mapNativeHostError(errorCode) {
       return "Model or effort setting is not supported. Check the extension options.";
     case "PROVIDER_NOT_FOUND":
       return "Translation provider CLI was not found.";
+    case "PROVIDER_OUTDATED":
+      return "This Codex version cannot be used safely. Update Codex, or choose Claude in the options.";
     case "PROVIDER_TIMEOUT":
       return "Translation provider timed out.";
     case "EMPTY_PROVIDER_OUTPUT":

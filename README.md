@@ -78,6 +78,14 @@ After registration, select English text on a web page and click the `RO` button 
 
 After pulling new code, click the reload icon on the extension in `chrome://extensions` before using it, then refresh open tabs. Until then Chrome can keep running the old background worker, which cannot save words to an upgraded database. Do not remove the extension: that deletes your saved words.
 
+## Security
+
+Web pages are not trusted, and neither is the text you select on them.
+
+- The button and popup react only to your own clicks and keys, not to page scripts, and the page cannot read the popup. Text that you select inside the popup is the exception: the page can read it, and the rest of the popup's text too, until the popup closes or starts another translation.
+- Claude runs without tools. Codex runs with its command, image, app, plugin and web tools off, and without your `config.toml`, so your MCP servers stay out. Only `model`, `model_provider`, `openai_base_url` and `cli_auth_credentials_store` are taken from it; a custom `[model_providers]` table is not supported.
+- This needs a recent Codex (checked from 0.140 to 0.180). An older one is refused with `PROVIDER_OUTDATED` instead of running unprotected.
+
 ## Notes
 
 - v1 supports macOS user-level Chrome registration.

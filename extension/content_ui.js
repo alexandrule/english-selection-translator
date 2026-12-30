@@ -119,7 +119,22 @@
       window.setTimeout(updateSelectionUi, 0);
     }
 
+    // Page scripts can select text and send events too. Only a person's input
+    // may bring up the button, because that already starts the translator.
+    function handleSelectionEvent(event) {
+      // Browsers mark selectionchange as trusted even when a script caused it.
+      const byUser = event.type === "selectionchange"
+        ? window.navigator?.userActivation?.isActive
+        : event.isTrusted;
+      if (byUser || isButtonVisible() || isPopupOpen()) {
+        scheduleSelectionCheck();
+      }
+    }
+
     function handleKeyUp(event) {
+      if (!event.isTrusted) {
+        return;
+      }
       if (event.key === "Escape") {
         hideUi();
         return;
@@ -128,7 +143,7 @@
     }
 
     function handleDocumentMouseDown(event) {
-      if (!eventTargetsUi(event)) {
+      if (event.isTrusted && !eventTargetsUi(event)) {
         hidePopup();
       }
     }
@@ -312,6 +327,9 @@
     }
 
     function translateSelection(event) {
+      if (!event.isTrusted) {
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
 
@@ -424,8 +442,13 @@
         openPopup();
       }
 
+      if (loading) {
+        setTextLocked(true);
+      }
       elements.original.textContent = selectedText;
       elements.result.textContent = text;
+      // Screen readers skip the locked text.
+      elements.popup.ariaLabel = `${selectedText}: ${text}`;
       elements.result.dataset.state = loading
         ? "loading"
         : streaming
@@ -445,7 +468,17 @@
       placePopup();
     }
 
+    // Even in a closed shadow root the page can search text with window.find()
+    // and then read what it selected. Inert text is left out of both, so it
+    // stays inert until the user presses on it to select some.
+    function setTextLocked(locked) {
+      for (const element of [elements.original, elements.savedNote, elements.result]) {
+        element.inert = locked;
+      }
+    }
+
     function openPopup() {
+      setTextLocked(true);
       anchorRange = getSelectionRange() || (isButtonVisible() ? anchorRange : null);
       popupPageText = logic.getSelectedText(window);
       popupSentence = logic.canSaveWord?.(popupPageText) ? readSentence() : "";
@@ -565,6 +598,9 @@
     }
 
     function handlePopupClick(event) {
+      if (!event.isTrusted) {
+        return;
+      }
       const actionButton = event.target?.closest?.("[data-action]");
       if (!actionButton) {
         return;
@@ -603,7 +639,8 @@
       host.style.pointerEvents = "none";
       document.documentElement.append(host);
 
-      shadow = host.attachShadow ? host.attachShadow({ mode: "open" }) : host;
+      // Closed: the page must not reach the buttons or read the translation.
+      shadow = host.attachShadow({ mode: "closed" });
       const style = document.createElement("style");
       style.textContent = styles();
       shadow.append(style);
@@ -635,8 +672,12 @@
       const rootNode = ensureRoot();
       const popup = document.createElement("section");
       popup.className = "selection-translator-popup";
+      popup.role = "region";
       popup.hidden = true;
 
+      // The boxes scroll, because locked text cannot be scrolled itself.
+      const originalBox = document.createElement("div");
+      originalBox.className = "selection-translator-original-box";
       const original = document.createElement("div");
       original.className = "selection-translator-original";
 
@@ -644,6 +685,8 @@
       savedNote.className = "selection-translator-saved";
       savedNote.hidden = true;
 
+      const resultBox = document.createElement("div");
+      resultBox.className = "selection-translator-result-box";
       const result = document.createElement("div");
       result.className = "selection-translator-result";
 
@@ -680,7 +723,14 @@
       closeButton.textContent = "Close";
 
       actions.append(saveNewButton, saveButton, copyButton, closeButton);
-      popup.append(original, savedNote, result, diagnostic, actions);
+      originalBox.append(original);
+      resultBox.append(result);
+      popup.append(originalBox, savedNote, resultBox, diagnostic, actions);
+      popup.addEventListener("pointerdown", (event) => {
+        if (event.isTrusted && !event.target.closest?.("[data-action]")) {
+          setTextLocked(false);
+        }
+      });
       popup.addEventListener("mousedown", (event) => {
         if (event.target.closest?.("[data-action]")) {
           // Keep the current selection when a button is pressed.
@@ -770,6 +820,7 @@
       handleResize,
       handleRuntimeMessage,
       handleScroll,
+      handleSelectionEvent,
       hidePopup,
       hideUi,
       scheduleSelectionCheck,
@@ -790,7 +841,9 @@
       .selection-translator-button,
       .selection-translator-popup {
         color-scheme: light;
-        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        /* Generic names only: the page can define a font called "Inter" and
+           learn from its downloads which letters the popup shows. */
+        font-family: system-ui, sans-serif;
       }
 
       .selection-translator-button {
@@ -836,17 +889,21 @@
         display: none;
       }
 
-      .selection-translator-original {
+      .selection-translator-original-box {
         flex: none;
-        padding: 14px 24px;
         border-bottom: 1px solid #e2e8f0;
         background: #f8fafc;
-        color: #374151;
-        font-size: 20px;
-        line-height: 1.4;
         max-height: min(90px, 25vh);
         overflow: auto;
         overscroll-behavior: contain;
+        cursor: text;
+      }
+
+      .selection-translator-original {
+        padding: 14px 24px;
+        color: #374151;
+        font-size: 20px;
+        line-height: 1.4;
       }
 
       .selection-translator-saved {
@@ -864,12 +921,15 @@
         display: none;
       }
 
-      .selection-translator-result {
+      .selection-translator-result-box {
         flex: 0 1 auto;
         min-height: min(92px, 20vh);
         overflow: auto;
         overscroll-behavior: contain;
         cursor: text;
+      }
+
+      .selection-translator-result {
         user-select: text;
         padding: 24px;
         color: #0f172a;

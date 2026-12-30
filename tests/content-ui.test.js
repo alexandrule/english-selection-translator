@@ -38,7 +38,10 @@ test("content UI renders inside a Shadow DOM surface", async () => {
   ui.updateSelectionUi();
 
   assert.equal(document.documentElement.children.length, 1);
-  assert.ok(document.documentElement.children[0].shadowRoot);
+  const [host] = document.documentElement.children;
+  assert.equal(host.shadowMode, "closed");
+  assert.equal(host.shadowRoot, null);
+  assert.equal(host.children.length, 0);
   assert.equal(ui.elements.button.textContent, "RO");
   assert.equal(ui.elements.button.hidden, false);
 });
@@ -199,7 +202,7 @@ test("hiding the RO button without a click closes the prepared port", async () =
   });
 
   ui.updateSelectionUi();
-  ui.handleKeyUp({ key: "Escape" });
+  ui.handleKeyUp({ key: "Escape", isTrusted: true });
 
   assert.equal(chrome.ports[0].disconnected, true);
 });
@@ -509,6 +512,85 @@ test("save is hidden for long selections", async () => {
   assert.equal(ui.elements.saveButton.hidden, true);
 });
 
+test("clicks made by page scripts do nothing", async () => {
+  const { SelectionTranslatorContentLogic, SelectionTranslatorContentUi } = await loadUi();
+  const chrome = createFakeStreamingChrome();
+  const messages = [];
+  chrome.runtime.sendMessage = (message) => messages.push(message.type);
+  const ui = SelectionTranslatorContentUi.createSelectionTranslatorUi({
+    document: new FakeDocument(),
+    window: createFakeWindow(),
+    chrome,
+    logic: SelectionTranslatorContentLogic
+  });
+  const scriptClick = (element) =>
+    element.dispatchEvent(createFakeEvent("click", element, { isTrusted: false }));
+  const sent = () => chrome.ports.flatMap((port) => port.posted.map(({ type }) => type));
+
+  ui.updateSelectionUi();
+  scriptClick(ui.elements.button);
+  assert.equal(ui.elements.popup, undefined);
+  assert.deepEqual(sent(), ["PREPARE_TRANSLATION"]);
+
+  ui.showPopup("câștiguri");
+  scriptClick(ui.elements.saveButton);
+  scriptClick(ui.elements.closeButton);
+  assert.equal(ui.elements.popup.hidden, false);
+  assert.deepEqual(messages, ["FIND_WORD"]);
+});
+
+test("popup text stays out of the page's reach until the user presses on it", async () => {
+  const { ui } = await createPlacedUi();
+  const { showPopup, elements } = ui;
+  const locked = () => [elements.original, elements.savedNote, elements.result]
+    .map((element) => element.inert);
+  const press = (target, options) =>
+    target.dispatchEvent(createFakeEvent("pointerdown", target, options));
+
+  ui.updateSelectionUi();
+  showPopup("câștiguri");
+  assert.deepEqual(locked(), [true, true, true]);
+  press(elements.result, { isTrusted: false });
+  press(elements.copyButton);
+  assert.deepEqual(locked(), [true, true, true]);
+
+  press(elements.result);
+  assert.deepEqual(locked(), [false, false, false]);
+  showPopup("Translating...", false, { loading: true });
+  assert.deepEqual(locked(), [true, true, true]);
+});
+
+test("a selection made by a page script does not bring up the button", async () => {
+  const { ui, window } = await createPlacedUi();
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+  window.navigator = { userActivation: { isActive: false } };
+  const target = new FakeElement("p");
+
+  ui.handleSelectionEvent(createFakeEvent("selectionchange", target));
+  ui.handleSelectionEvent(createFakeEvent("mouseup", target, { isTrusted: false }));
+  ui.handleKeyUp(createFakeEvent("keyup", target, { isTrusted: false }));
+  await settle();
+  assert.equal(ui.elements.button, undefined);
+
+  ui.handleSelectionEvent(createFakeEvent("mouseup", target));
+  await settle();
+  assert.equal(ui.elements.button.hidden, false);
+
+  // The button still goes away when the selection is cleared later on.
+  window.text = "";
+  ui.handleSelectionEvent(createFakeEvent("selectionchange", target));
+  await settle();
+  assert.equal(ui.elements.button.hidden, true);
+});
+
+test("selecting shows the button while the user is still dragging", async () => {
+  const { ui, window } = await createPlacedUi();
+  window.navigator = { userActivation: { isActive: true } };
+  ui.handleSelectionEvent(createFakeEvent("selectionchange", new FakeElement("p")));
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(ui.elements.button.hidden, false);
+});
+
 function clickSave(ui) {
   ui.elements.saveButton.dispatchEvent(createFakeEvent("click", ui.elements.saveButton));
 }
@@ -643,10 +725,12 @@ function createFakeChrome({ respond = true } = {}) {
   };
 }
 
-function createFakeEvent(type, target) {
+// A person's input. Events made by page scripts have isTrusted false.
+function createFakeEvent(type, target, { isTrusted = true } = {}) {
   return {
     type,
     target,
+    isTrusted,
     defaultPrevented: false,
     propagationStopped: false,
     preventDefault() {
@@ -701,11 +785,13 @@ class FakeElement {
     }
   }
 
-  attachShadow() {
-    this.shadowRoot = new FakeElement("#shadow-root");
-    this.shadowRoot.host = this;
-    this.shadowRoot.parentNode = this;
-    return this.shadowRoot;
+  attachShadow({ mode }) {
+    const root = new FakeElement("#shadow-root");
+    root.host = this;
+    root.parentNode = this;
+    this.shadowMode = mode;
+    this.shadowRoot = mode === "open" ? root : null;
+    return root;
   }
 
   addEventListener(type, handler) {

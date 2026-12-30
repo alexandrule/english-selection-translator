@@ -32,9 +32,9 @@
     logic
   });
 
-  document.addEventListener("mouseup", ui.scheduleSelectionCheck);
+  document.addEventListener("mouseup", ui.handleSelectionEvent);
   document.addEventListener("keyup", ui.handleKeyUp);
-  document.addEventListener("selectionchange", ui.scheduleSelectionCheck);
+  document.addEventListener("selectionchange", ui.handleSelectionEvent);
   document.addEventListener("mousedown", ui.handleDocumentMouseDown);
   // Capture also sees scrolling inside nested containers.
   document.addEventListener("scroll", ui.handleScroll, { capture: true, passive: true });
