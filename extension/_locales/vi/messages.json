@@ -1,0 +1,11 @@
+{
+  "name": {
+    "message": "Selection Translator – Dịch tiếng Anh sang tiếng Việt"
+  },
+  "description": {
+    "message": "Chọn từ hoặc câu tiếng Anh trên bất kỳ trang nào để xem bản dịch tiếng Việt. Dùng được khi không có mạng, không cần tài khoản."
+  },
+  "action": {
+    "message": "Học các từ đã lưu"
+  }
+}

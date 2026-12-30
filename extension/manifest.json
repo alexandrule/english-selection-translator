@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "__MSG_name__",
   "short_name": "Selection Translator",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "__MSG_description__",
   "default_locale": "en",
   "icons": {
@@ -34,6 +34,7 @@
       ],
       "js": [
         "messages.js",
+        "messages/popup.js",
         "content_logic.js",
         "content_ui.js",
         "content_video.js",

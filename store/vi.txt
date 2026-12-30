@@ -1,0 +1,31 @@
+Chọn một từ tiếng Anh và xem ngay nghĩa tiếng Việt của từ đó. Không cần tài khoản, không cần đăng ký gói trả phí, cũng không phải rời khỏi trang đang đọc.
+
+CÁCH SỬ DỤNG
+1. Nhấp đúp vào một từ hoặc chọn (bôi đen) một đoạn văn bản.
+2. Nhấp vào nút nhỏ hiện ra bên cạnh.
+3. Đọc bản dịch ngay tại đó.
+
+HIỂU TỪ THEO CÂU
+Một từ tiếng Anh thường có nhiều nghĩa. Tiện ích dịch từ theo chính câu mà bạn gặp, nên “bank” bên một dòng sông sẽ không bị hiểu thành “ngân hàng”. Bạn cũng thấy bản dịch của cả câu, trong đó từ bạn chọn được làm nổi bật.
+
+DÙNG ĐƯỢC CẢ KHI KHÔNG CÓ MẠNG
+Gói tiếng Việt chỉ cần tải xuống một lần, dung lượng 27 MB. Sau đó, việc dịch diễn ra ngay trên máy tính của bạn và văn bản bạn chọn không được gửi đi đâu cả.
+
+HỌC NHỮNG TỪ BẠN ĐÃ TRA
+Nhấp vào “Lưu” để lưu một từ cùng với câu chứa từ đó. Đến lúc ôn tập, tiện ích sẽ hiện lại từ đó: từ khó thường xuyên hơn, từ dễ thưa hơn. Bạn có thể lưu bao nhiêu từ tuỳ thích và xuất ra tệp.
+
+KHÔNG CHỈ TRANG WEB
+• PDF: mở tệp trong trình đọc của tiện ích rồi chọn văn bản như trên trang web.
+• Phụ đề: nhấp vào một từ trong phụ đề tiếng Anh, video sẽ chờ trong lúc bạn đọc.
+• Văn bản dài hơn: tối đa 10.000 ký tự mỗi lần.
+
+57 NGÔN NGỮ
+Dịch từ tiếng Anh sang 57 ngôn ngữ, trong đó có tiếng Việt, tiếng Trung, tiếng Nhật, tiếng Hàn, tiếng Pháp và tiếng Đức. Giao diện có 11 thứ tiếng: Việt, Anh, Romania, Tây Ban Nha, Bồ Đào Nha, Ý, Pháp, Đức, Ba Lan, Nhật và Hàn.
+
+CẦN BIẾT
+• Tiện ích chỉ dịch được văn bản tiếng Anh.
+• Thành ngữ đôi khi bị dịch theo nghĩa đen của từng từ.
+• Sau khi cài đặt, hãy tải lại những trang bạn đã mở từ trước.
+
+QUYỀN RIÊNG TƯ
+Không quảng cáo, không thu thập số liệu thống kê, không cần tài khoản. Các từ đã lưu nằm trong trình duyệt của bạn. Mã nguồn của tiện ích được công khai.

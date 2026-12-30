@@ -1,0 +1,11 @@
+{
+  "name": {
+    "message": "Selection Translator – traduttore inglese-italiano"
+  },
+  "description": {
+    "message": "Seleziona una parola o una frase in inglese su qualsiasi pagina e vedi la traduzione in italiano. Funziona offline e senza account."
+  },
+  "action": {
+    "message": "Impara le parole salvate"
+  }
+}

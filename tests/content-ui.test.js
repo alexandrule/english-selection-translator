@@ -5,6 +5,7 @@ import test from "node:test";
 
 async function loadUi() {
   const messagesSource = await readFile(new URL("../extension/messages.js", import.meta.url), "utf8");
+  const popupTexts = await readFile(new URL("../extension/messages/popup.js", import.meta.url), "utf8");
   const logicSource = await readFile(
     new URL("../extension/content_logic.js", import.meta.url),
     "utf8"
@@ -21,6 +22,7 @@ async function loadUi() {
   });
   context.globalThis = context;
   vm.runInContext(messagesSource, context);
+  vm.runInContext(popupTexts, context);
   vm.runInContext(logicSource, context);
   vm.runInContext(uiSource, context);
   return context;

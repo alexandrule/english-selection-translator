@@ -1,0 +1,11 @@
+{
+  "name": {
+    "message": "Selection Translator – 영어 한국어 번역기"
+  },
+  "description": {
+    "message": "어떤 페이지에서든 영어 단어나 문장을 선택해 한국어 번역을 확인하세요. 오프라인에서도 작동하며 계정이 필요 없습니다."
+  },
+  "action": {
+    "message": "저장한 단어 학습"
+  }
+}

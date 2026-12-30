@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
 
-import "../extension/messages.js";
+import "../extension/messages/all.js";
 import { formatDue, formatInterval } from "../extension/learn_logic.js";
 import { RATINGS } from "../extension/scheduler.js";
 import { createContextMenuProperties } from "../extension/service_logic.js";
@@ -46,7 +46,7 @@ async function collectTexts() {
   for (const path of pages) {
     const html = (await read(path))
       .replace(/<html[^>]*>|<(script|style)[\s\S]*?<\/\1>|<!--[\s\S]*?-->/g, "")
-      .replace(/<(\w+)[^>]*\slang="(?:en|ro)"[^>]*>[\s\S]*?<\/\1>/g, "");
+      .replace(/<(\w+)[^>]*\slang="[^"]+"[^>]*>[\s\S]*?<\/\1>/g, "");
     const attributes = [...html.matchAll(/(?:title|placeholder|aria-label)="([^"]+)"/g)].map((match) => match[1]);
     texts.push(...[...html.split(/<[^>]+>/), ...attributes].map((text) => text.replace(/\s+/g, " ").trim()));
   }
@@ -55,6 +55,7 @@ async function collectTexts() {
 
 // Names, and an error that people cannot cause.
 const SAME = new Set(["Selection Translator", "Codex CLI", "Claude Code", "example.com", "Unknown rating."]);
+const FORMS = { ro: 3, pl: 4, ja: 1, ko: 1, vi: 1 };
 const texts = (await collectTexts()).filter((text) => /\p{L}{2}/u.test(text) && !SAME.has(text));
 
 for (const [language, catalog] of Object.entries(CATALOGS)) {
@@ -68,6 +69,9 @@ for (const [language, catalog] of Object.entries(CATALOGS)) {
     const names = (text) => [...new Set(text.match(/\{\w+\}/g))].sort();
     for (const [text, translation] of Object.entries(catalog)) {
       assert.ok(known.has(text), `not used: ${text}`);
+      if (text.includes("|")) {
+        assert.equal(translation.split("|").length, FORMS[language] || 2, text);
+      }
       for (const form of translation.split("|")) {
         const missing = names(form).filter((name) => !names(text).includes(name));
         // "Ready. {label} ..." offers two forms of the language's name.
@@ -84,7 +88,7 @@ test("Romanian texts use the correct letters", () => {
 
 test("the store texts exist in every language and fit", async () => {
   const locales = await readdir(new URL("../extension/_locales", import.meta.url));
-  assert.deepEqual(locales.sort(), ["en", ...Object.keys(CATALOGS)].sort());
+  assert.deepEqual(locales.map((locale) => locale.split("_")[0]).sort(), ["en", ...Object.keys(CATALOGS)].sort());
   for (const locale of locales) {
     const messages = JSON.parse(await read(`extension/_locales/${locale}/messages.json`));
     assert.deepEqual(Object.keys(messages), ["name", "description", "action"]);
@@ -98,7 +102,9 @@ test("the menus follow the choice, then the browser, then the target language", 
   assert.equal(pickLanguage({ menuLang: "ro", targetLang: "de", uiLanguage: "en-US" }), "ro");
   assert.equal(pickLanguage({ menuLang: "", targetLang: "de", uiLanguage: "ro" }), "ro");
   assert.equal(pickLanguage({ targetLang: "ro", uiLanguage: "en-US" }), "ro");
-  assert.equal(pickLanguage({ targetLang: "de", uiLanguage: "fr" }), "en");
+  assert.equal(pickLanguage({ targetLang: "pt", uiLanguage: "en-US" }), "pt");
+  assert.equal(pickLanguage({ targetLang: "ro", uiLanguage: "pt-BR" }), "pt");
+  assert.equal(pickLanguage({ targetLang: "tr", uiLanguage: "sv" }), "en");
   assert.equal(pickLanguage(), "en");
 });
 
@@ -110,6 +116,31 @@ test("numbers get the right form", () => {
   assert.equal(formatInterval(547 * 24 * 3600_000), "1,5 ani");
   assert.equal(formatInterval(45 * 24 * 3600_000), "45 de zile");
   assert.equal(formatDue({ card: {}, dueAt: 3 * 3600_000 }, 0), "De repetat peste 3 h");
+});
+
+test("each language counts in its own way", () => {
+  const days = (menuLang, count) => {
+    setLanguage({ menuLang });
+    return t("{count} day|{count} days", { count });
+  };
+  assert.deepEqual([1, 2, 5, 22, 1.5].map((count) => days("pl", count)),
+    ["1 dzień", "2 dni", "5 dni", "22 dni", "1,5 dnia"]);
+  assert.deepEqual([1, 2].map((count) => days("ja", count)), ["1日", "2日"]);
+  assert.deepEqual([0, 1, 2].map((count) => days("pt", count)), ["0 dias", "1 dia", "2 dias"]);
+  // Not translated: the English forms, whatever the language of the menus.
+  assert.equal(t("{count} odd|{count} odds", { count: 1 }), "1 odd");
+});
+
+test("the pages with the popup have its texts, and content scripts load nothing more", async () => {
+  const content = JSON.parse(await read("extension/manifest.json")).content_scripts[0].js;
+  assert.deepEqual(content.filter((path) => path.startsWith("messages")), ["messages.js", "messages/popup.js"]);
+  const popup = await read("extension/messages/popup.js");
+  const shown = findTexts(await read("extension/content_ui.js"), "\\bt\\(\\s*");
+  assert.ok(shown.length > 20);
+  assert.deepEqual(shown.filter((text) => !SAME.has(text) && !popup.includes(JSON.stringify(text))), []);
+  for (const language of Object.keys(CATALOGS)) {
+    assert.ok(popup.includes(`addTexts("${language}"`), language);
+  }
 });
 
 test("a text without a translation stays as it is", () => {

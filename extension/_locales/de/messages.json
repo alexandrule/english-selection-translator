@@ -1,0 +1,11 @@
+{
+  "name": {
+    "message": "Selection Translator – Englisch auf Deutsch übersetzen"
+  },
+  "description": {
+    "message": "Markiere auf einer beliebigen Seite ein englisches Wort oder einen Satz und lies die deutsche Übersetzung. Offline und ohne Konto."
+  },
+  "action": {
+    "message": "Gespeicherte Wörter lernen"
+  }
+}

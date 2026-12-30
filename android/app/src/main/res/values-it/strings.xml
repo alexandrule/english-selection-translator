@@ -1,0 +1,10 @@
+<resources>
+    <!-- In the menu of other apps for selected text. -->
+    <string name="translate">Traduci offline</string>
+    <string name="close">Chiudi</string>
+    <string name="open_in_browser">Apri nel browser</string>
+    <string name="not_a_page">Impossibile mostrare qui questo file.</string>
+    <string name="no_browser">Su questo telefono non c\'è nessun browser.</string>
+    <string name="no_files_app">Non c\'è nessuna app per scegliere i file.</string>
+    <string name="old_webview">Aggiorna “Android System WebView” nel Play Store. Questa versione è troppo vecchia per il traduttore.</string>
+</resources>

@@ -1,0 +1,10 @@
+<resources>
+    <!-- In the menu of other apps for selected text. -->
+    <string name="translate">오프라인 번역</string>
+    <string name="close">닫기</string>
+    <string name="open_in_browser">브라우저에서 열기</string>
+    <string name="not_a_page">여기에서는 표시할 수 없는 파일입니다.</string>
+    <string name="no_browser">이 휴대전화에 브라우저가 없습니다.</string>
+    <string name="no_files_app">파일을 선택할 수 있는 앱이 없습니다.</string>
+    <string name="old_webview">Play 스토어에서 ‘Android 시스템 WebView’를 업데이트하세요. 현재 버전이 너무 오래되어 번역기를 사용할 수 없습니다.</string>
+</resources>

@@ -1,4 +1,4 @@
-import "./messages.js";
+import "./messages/all.js";
 import {
   CONTEXT_MENU_ID,
   createContextMenuProperties,

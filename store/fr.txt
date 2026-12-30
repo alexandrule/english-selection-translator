@@ -1,0 +1,31 @@
+Sélectionnez un mot anglais et voyez aussitôt ce qu’il signifie en français. Sans compte, sans abonnement et sans quitter la page.
+
+COMMENT ÇA MARCHE
+1. Double-cliquez sur un mot ou sélectionnez du texte.
+2. Cliquez sur le petit bouton qui apparaît à côté.
+3. Lisez la traduction sur place.
+
+LE MOT DANS SA PHRASE
+Un mot anglais a souvent plusieurs sens. L’extension le traduit dans la phrase où vous l’avez trouvé : au bord d’une rivière, « bank » ne devient pas une banque. Vous voyez aussi la phrase traduite, avec le mot en surbrillance.
+
+FONCTIONNE HORS CONNEXION
+Le français est téléchargé une seule fois (26 Mo). Ensuite, la traduction se fait sur votre ordinateur, et le texte que vous sélectionnez n’est envoyé nulle part.
+
+APPRENEZ LES MOTS QUE VOUS CHERCHEZ
+Cliquez sur « Enregistrer » pour garder un mot avec sa phrase. L’extension vous le montre à nouveau quand il est temps de le réviser : les mots difficiles plus souvent, les faciles moins souvent. Enregistrez autant de mots que vous voulez et exportez-les dans un fichier.
+
+PAS SEULEMENT LES PAGES WEB
+• PDF : ouvrez-les dans le lecteur de l’extension et sélectionnez du texte comme sur une page web.
+• Sous-titres : cliquez sur un mot des sous-titres anglais, et la vidéo se met en pause le temps de votre lecture.
+• Textes plus longs : jusqu’à 10 000 caractères à la fois.
+
+57 LANGUES
+Traduit de l’anglais vers 57 langues, dont le français, l’arabe, l’espagnol, le portugais, l’allemand et le néerlandais. Les menus sont disponibles en français, anglais, allemand, espagnol, italien, portugais, polonais, roumain, japonais, coréen et vietnamien.
+
+BON À SAVOIR
+• L’extension traduit uniquement depuis l’anglais.
+• Les expressions idiomatiques sont parfois traduites mot à mot.
+• Après l’installation, actualisez les pages déjà ouvertes.
+
+CONFIDENTIALITÉ
+Pas de publicité, pas de statistiques, pas de compte. Les mots enregistrés restent dans votre navigateur. Le code de l’extension est public.

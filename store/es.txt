@@ -1,0 +1,31 @@
+Selecciona una palabra en inglés y mira al instante qué significa en español. Sin cuenta, sin suscripción y sin salir de la página.
+
+CÓMO FUNCIONA
+1. Haz doble clic en una palabra o selecciona un texto.
+2. Haz clic en el botón pequeño que aparece al lado.
+3. Lee la traducción ahí mismo.
+
+LA PALABRA EN SU FRASE
+Una palabra en inglés suele tener varios significados. La extensión la traduce en la frase en la que la encontraste, así que “bank” junto a un río es “orilla” y no “banco”. También ves la frase traducida, con la palabra resaltada.
+
+FUNCIONA SIN CONEXIÓN
+El español se descarga una sola vez (25 MB). Después, la traducción se hace en tu dispositivo y el texto que seleccionas no se envía a ninguna parte.
+
+APRENDE LAS PALABRAS QUE BUSCAS
+Haz clic en “Guardar” para conservar una palabra junto con su frase. La extensión te la vuelve a mostrar cuando toca repasarla: las difíciles, más a menudo; las fáciles, menos. Guarda todas las palabras que quieras y expórtalas a un archivo.
+
+NO SOLO PÁGINAS WEB
+• PDF: ábrelos en el lector de la extensión y selecciona texto igual que en una página web.
+• Subtítulos: haz clic en una palabra de los subtítulos en inglés y la reproducción se pausa mientras lees.
+• Textos más largos: hasta 10 000 caracteres de una vez.
+
+57 IDIOMAS
+Traduce del inglés a 57 idiomas, entre ellos el español, el catalán, el gallego, el euskera, el portugués y el francés. Los menús están en español, inglés, portugués, italiano, francés, alemán, polaco, rumano, japonés, coreano y vietnamita.
+
+CONVIENE SABER
+• Solo traduce del inglés.
+• A veces traduce las expresiones hechas palabra por palabra.
+• Después de instalarla, vuelve a cargar las páginas que ya tenías abiertas.
+
+PRIVACIDAD
+Sin anuncios, sin estadísticas y sin cuenta. Las palabras guardadas se quedan en tu navegador. El código de la extensión es público.

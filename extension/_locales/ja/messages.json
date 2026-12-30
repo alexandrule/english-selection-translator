@@ -1,0 +1,11 @@
+{
+  "name": {
+    "message": "Selection Translator – 英語から日本語に翻訳"
+  },
+  "description": {
+    "message": "どのページでも、英語の単語や文を選択して日本語訳を確認できます。オフラインで使え、アカウントも不要です。"
+  },
+  "action": {
+    "message": "保存した単語を学習"
+  }
+}

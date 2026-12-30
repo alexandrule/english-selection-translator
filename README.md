@@ -6,7 +6,7 @@ Select English text on any web page and click the button next to it to read it i
 
 1. Get this repository, then open `chrome://extensions` in Chrome 116 or newer.
 2. Turn on Developer mode, click `Load unpacked` and choose the `extension/` folder.
-3. On the page that opens, choose your language and press `Start`. This downloads the language once, 15 to 40 MB.
+3. On the page that opens, choose your language and press `Start`. This downloads the language once, 14 to 38 MB.
 
 Tabs that were already open need a refresh before the button appears in them.
 
@@ -155,9 +155,13 @@ Web pages are not trusted, and neither is the text you select on them.
 
 ## Languages of the Menus
 
-The menus are in English or Romanian. They follow the browser's language, then the language you translate into; the options page has a choice.
+The menus are in English, Romanian, Spanish, Brazilian Portuguese, Italian, French, German, Polish, Japanese, Korean and Vietnamese. They follow the browser's language, then the language you translate into; the options page has a choice.
 
-The code holds the English texts. `extension/messages.js` holds the translations, found by the English text, and `extension/_locales/` the name and description that browsers and stores show. To add a language, add it in both places and to `Menus in` on the options page; the tests list every text that is missing. The Android app uses the same file, plus `android/app/src/main/res/values-*/strings.xml`.
+The code holds the English texts. `extension/messages/` holds the translations, found by the English text: `popup.js` has the button and popup in all languages, because it runs on every page, and each other file the rest of one language. `extension/_locales/` has the name and description that browsers and stores show.
+
+To add a language, add its texts to `popup.js`, `<language>.js`, `all.js`, `_locales/` and `Menus in` on the options page, and its plural forms to `extension/messages.js` if they are not one and other. The tests list every text that is missing. The Android app uses the same files, plus `android/app/src/main/res/values-*/strings.xml`.
+
+Portuguese translations are Brazilian: `extension/engine/brazilian_words.js` replaces the European words the model mixes in, except in a browser set to European Portuguese.
 
 ## Test
 
