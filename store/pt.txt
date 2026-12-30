@@ -1,0 +1,31 @@
+Selecione uma palavra em inglês e veja na hora o que ela significa em português. Sem conta, sem assinatura e sem sair da página.
+
+COMO FUNCIONA
+1. Clique duas vezes em uma palavra ou selecione um texto.
+2. Clique no botãozinho que aparece ao lado.
+3. Leia a tradução ali mesmo.
+
+A PALAVRA DENTRO DA FRASE
+Uma palavra em inglês costuma ter vários sentidos. A extensão traduz a palavra na frase em que você a encontrou: “bank” ao lado de um rio vira “margem”, e não “banco”. Você também vê a frase traduzida, com a palavra em destaque.
+
+FUNCIONA SEM INTERNET
+O português é baixado uma única vez (26 MB). Depois disso, a tradução é feita no seu computador, e o texto que você seleciona não é enviado para lugar nenhum.
+
+APRENDA AS PALAVRAS QUE VOCÊ PROCURA
+Clique em “Salvar” para guardar uma palavra junto com a frase dela. A extensão mostra a palavra de novo na hora de revisar: as difíceis com mais frequência, as fáceis com menos. Salve quantas palavras quiser e exporte tudo para um arquivo.
+
+NÃO SÓ PÁGINAS DA WEB
+• PDFs: abra no leitor da extensão e selecione o texto como em uma página da web.
+• Legendas: clique em uma palavra da legenda em inglês, e o vídeo espera enquanto você lê.
+• Textos mais longos: até 10.000 caracteres por vez.
+
+57 IDIOMAS
+Traduz do inglês para 57 idiomas, entre eles português, espanhol, francês, italiano, alemão e japonês. Os menus estão em português, inglês, romeno, espanhol, italiano, francês, alemão, polonês, japonês, coreano e vietnamita.
+
+BOM SABER
+• Só traduz do inglês.
+• Às vezes, expressões idiomáticas são traduzidas ao pé da letra.
+• Depois de instalar, recarregue as páginas que já estavam abertas.
+
+PRIVACIDADE
+Sem anúncios, sem estatísticas e sem conta. As palavras salvas ficam no seu navegador. O código da extensão é público.

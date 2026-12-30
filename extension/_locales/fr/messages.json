@@ -1,0 +1,11 @@
+{
+  "name": {
+    "message": "Selection Translator – traducteur anglais-français"
+  },
+  "description": {
+    "message": "Sélectionnez un mot ou une phrase en anglais sur une page web pour voir sa traduction en français. Hors connexion et sans compte."
+  },
+  "action": {
+    "message": "Apprendre les mots enregistrés"
+  }
+}

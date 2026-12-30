@@ -1,0 +1,11 @@
+{
+  "name": {
+    "message": "Selection Translator – tradutor de inglês para português"
+  },
+  "description": {
+    "message": "Selecione uma palavra ou frase em inglês em qualquer página e veja a tradução em português. Funciona sem internet e sem conta."
+  },
+  "action": {
+    "message": "Aprender as palavras salvas"
+  }
+}

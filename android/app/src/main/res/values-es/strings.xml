@@ -1,0 +1,10 @@
+<resources>
+    <!-- In the menu of other apps for selected text. -->
+    <string name="translate">Traducir sin conexión</string>
+    <string name="close">Cerrar</string>
+    <string name="open_in_browser">Abrir en el navegador</string>
+    <string name="not_a_page">Este archivo no se puede mostrar aquí.</string>
+    <string name="no_browser">No hay ningún navegador en este teléfono.</string>
+    <string name="no_files_app">No hay ninguna app para elegir archivos.</string>
+    <string name="old_webview">Actualiza “Android System WebView” en Play Store. Esta versión es demasiado antigua para el traductor.</string>
+</resources>

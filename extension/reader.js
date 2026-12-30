@@ -126,11 +126,14 @@ async function openPdf(source, { address, name, hash = "" }) {
     }
     $("container").focus();
   }, { once: true });
+  const { info } = await pdf.getMetadata().catch(() => ({}));
+  // The language decides which fonts the browser uses. PDF.js measures the
+  // selectable text in the PDF's language, so it has to be shown in it too: in
+  // that of the menus, a selection would cover the wrong letters.
+  $("viewer").lang = info?.Language || "";
   viewer.setDocument(pdf);
   linkService.setDocument(pdf);
 
-  setTitle(name);
-  const { info } = await pdf.getMetadata().catch(() => ({}));
   setTitle(getTitle(info) || name);
   if (!await hasText(pdf)) {
     showNotice(t(SCANNED));

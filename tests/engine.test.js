@@ -3,12 +3,15 @@ import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import test from "node:test";
 
+import { toBrazilian } from "../extension/engine/brazilian.js";
+import { BRAZILIAN_WORDS } from "../extension/engine/brazilian_words.js";
 import { createEngine, splitText } from "../extension/engine/engine.js";
 import { createBackgroundEngine, createEngineClient, serveEngine } from "../extension/engine/engine_port.js";
 import { LANGUAGES, getLanguageLabel, guessLanguage } from "../extension/engine/languages.js";
 import { MODELS_URL } from "../extension/engine/models.js";
 import { createModelStore } from "../extension/engine/model_store.js";
 import {
+  findChangedPart,
   findPart,
   locateWord,
   lowerCapitals,
@@ -91,6 +94,34 @@ test("without a marked word, only a word the sentence really uses is shown", asy
   assert.deepEqual(unknown, { translation: "川べりが浸水した。" });
 });
 
+test("a word is found by what changes when other words take its place", async () => {
+  const engine = createEngine({
+    store: createFakeStore(),
+    createWorker: createFakeWorker((text) => ({
+      "I need a <b>receipt</b> for this.": "<b></b>これには領収書が必要です。",
+      "I need a “receipt” for this.": "これには「レシート」が必要です。",
+      receipt: "領収証",
+      "I need a Zorp for this.": "これにはZorpが必要です。",
+      "I need a thing for this.": "これには物が必要です。",
+      "I need a went for this.": "このために行った。",
+      "I need a big for this.": "これには大きなものが必要です。"
+    })[text] ?? "").createWorker
+  });
+  const result = await engine.translate({
+    text: "receipt", sentence: "I need a receipt for this.", start: 9, language: "ja"
+  });
+  assert.equal(result.translation, "領収書");
+  assert.deepEqual(result.sentence.parts, [{ start: 4, end: 7 }]);
+});
+
+test("a change of many words is not taken for one word", () => {
+  assert.equal(findChangedPart("彼女は喫煙をやめた。", ["猫がいる。"], "ja"), null);
+  assert.equal(findChangedPart("Es regnet.", ["Es regnet."], "de"), null);
+  // The endings of a Japanese verb belong to it.
+  const { start, end } = findChangedPart("報告書は主なリスクを概説している。", ["報告書は主なリスクを見る。"], "ja");
+  assert.equal("報告書は主なリスクを概説している。".slice(start, end), "概説している");
+});
+
 test("marked words are read from the engine's output", () => {
   const read = (html) => {
     const { text, word } = readMarkedTranslation(html);
@@ -126,6 +157,61 @@ test("text in capitals is translated in normal letters", async () => {
   const engine = createEngine({ store: createFakeStore(), createWorker });
   await engine.translate({ text: "ENTER", sentence: "PLEASE DO NOT ENTER.", start: 14, language: "ro" });
   assert.deepEqual(calls.at(-1), ["translate", "Please do not <b>enter</b>."]);
+});
+
+test("European Portuguese words become Brazilian, with the right article", () => {
+  assert.equal(toBrazilian("Ela deixou o telemóvel na casa de banho.").text, "Ela deixou o celular no banheiro.");
+  assert.equal(toBrazilian("A paragem de autocarro é nova. O ECRÃ").text, "A parada de ônibus é nova. A TELA");
+  // Not inside another word, and Brazilian texts stay as they are.
+  const same = "Os telemóveis-bomba e o ônibus. O registrofone.";
+  assert.equal(toBrazilian(same).text, same);
+});
+
+test("actions are written the Brazilian way", () => {
+  assert.equal(toBrazilian("Estamos a construir e ela estava a ver.").text, "Estamos construindo e ela estava vendo.");
+  const same = "Onde está a mulher? Está a par. Está a rir-se. Começou a chorar.";
+  assert.equal(toBrazilian(same).text, same);
+});
+
+test("the selected word stays marked when words around it change", () => {
+  const marked = (text, word) => {
+    const start = text.indexOf(word);
+    const result = toBrazilian(text, [{ start, end: start + word.length }]);
+    return result.parts.map(({ start, end }) => result.text.slice(start, end)).join("|");
+  };
+  assert.equal(marked("Toque no ecrã do telemóvel.", "ecrã"), "tela");
+  assert.equal(marked("Toque no ecrã do telemóvel.", "no ecrã"), "na tela");
+  assert.equal(marked("Toque no ecrã do telemóvel.", "telemóvel"), "celular");
+  assert.equal(marked("O autocarro chegou tarde.", "tarde"), "tarde");
+  assert.equal(marked("Está na casa de banho.", "casa de banho"), "banheiro");
+  // Phrases with more than the selected word.
+  assert.equal(marked("A casa de banho está suja.", "casa de banho"), "banheiro");
+  assert.equal(marked("A casa de banho está suja.", "suja"), "sujo");
+  assert.equal(marked("A casa de banho está suja.", "está"), "está");
+  assert.equal(marked("Perdeu a carta de condução.", "condução"), "motorista");
+  assert.equal(marked("O bebé está a chorar muito.", "a chorar"), "chorando");
+  assert.equal(marked("O bebé está a chorar muito.", "chorar"), "chorando");
+  assert.equal(marked("O bebé está a chorar muito.", "muito"), "muito");
+});
+
+test("no Brazilian word is replaced again", () => {
+  for (const [from, to] of Object.entries(BRAZILIAN_WORDS)) {
+    assert.equal(toBrazilian(from).text, to);
+    assert.equal(toBrazilian(to).text, to);
+  }
+});
+
+test("only Portuguese is changed, and not for people in Portugal", async () => {
+  const run = async (language, isBrazilian) => {
+    const { createWorker } = createFakeWorker((text) => text.includes("<b>") ? "O <b>autocarro</b> parou." : "O autocarro parou.");
+    const engine = createEngine({ store: createFakeStore(), createWorker, isBrazilian });
+    const word = await engine.translate({ text: "bus", sentence: "The bus stopped.", start: 4, language });
+    const text = await engine.translate({ text: "The bus stopped.", language });
+    return [word.translation, word.sentence.text, text.translation];
+  };
+  assert.deepEqual(await run("pt", true), ["ônibus", "O ônibus parou.", "O ônibus parou."]);
+  assert.deepEqual(await run("pt", false), ["autocarro", "O autocarro parou.", "O autocarro parou."]);
+  assert.deepEqual(await run("gl", true), ["autocarro", "O autocarro parou.", "O autocarro parou."]);
 });
 
 test("a word counts only when it is not part of another one", () => {

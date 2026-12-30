@@ -1,11 +1,15 @@
 // The built-in translator: loads one language at a time and translates words in
 // their sentence, or whole texts piece by piece.
+import { toBrazilian } from "./brazilian.js";
 import { createModelStore } from "./model_store.js";
-import { findPart, locateWord, lowerCapitals, markWord, quoteWord, readMarkedTranslation, readQuotedWord } from "./word_context.js";
+import { findChangedPart, findPart, locateWord, lowerCapitals, markWord, quoteWord, readMarkedTranslation, readQuotedWord } from "./word_context.js";
 
 export const MAX_LOCAL_TEXT_LENGTH = 10_000;
 // Text translated at once; the popup shows each piece as it is ready.
 const PIECE_LENGTH = 400;
+// Take the place of a word to see which part of the translation changes: a name
+// nobody knows, a thing, an action and a quality.
+const OTHER_WORDS = ["Zorp", "thing", "went", "big"];
 
 export function createEngine({
   store = createModelStore(),
@@ -13,7 +17,9 @@ export function createEngine({
   // Gives each language a fresh engine with all its memory from the start.
   // Memory that grows is copied in Safari on phones: for a moment it is there
   // twice, and after it the empty parts take space too.
-  reserveMemory = false
+  reserveMemory = false,
+  // Portuguese is Brazilian, except for people whose browser says otherwise.
+  isBrazilian = globalThis.navigator?.language !== "pt-PT"
 } = {}) {
   let worker = null;
   let nextId = 0;
@@ -94,6 +100,27 @@ export function createEngine({
     return results.map((text) => tidy(text, language));
   }
 
+  function adaptWords({ translation, sentence }, language) {
+    if (language !== "pt" || !isBrazilian) {
+      return sentence ? { translation, sentence } : { translation };
+    }
+    if (!sentence) {
+      return { translation: toBrazilian(translation).text };
+    }
+    const adapted = toBrazilian(sentence.text, sentence.parts);
+    return {
+      translation: adapted.parts.map(({ start, end }) => adapted.text.slice(start, end)).join(" … "),
+      sentence: adapted
+    };
+  }
+
+  function showPart(translated, part) {
+    return {
+      translation: translated.slice(part.start, part.end),
+      sentence: { text: translated, parts: [part] }
+    };
+  }
+
   async function translateWord({ text, sentence, position, language }) {
     const [marked] = await translateTexts([
       { text: markWord(sentence, text, position), html: true }
@@ -112,13 +139,14 @@ export function createEngine({
     for (const candidate of [readQuotedWord(quoted), alone]) {
       const part = findPart(translated, candidate);
       if (part) {
-        return {
-          translation: translated.slice(part.start, part.end),
-          sentence: { text: translated, parts: [part] }
-        };
+        return showPart(translated, part);
       }
     }
-    return { translation: translated };
+    const others = await translateTexts(OTHER_WORDS.map((other) => ({
+      text: sentence.slice(0, position) + other + sentence.slice(position + text.length)
+    })), language);
+    const changed = findChangedPart(translated, others, language);
+    return changed ? showPart(translated, changed) : { translation: translated };
   }
 
   return {
@@ -143,12 +171,13 @@ export function createEngine({
         const position = locateWord(sentence, text, start);
         if (position >= 0) {
           const calm = lowerCapitals(sentence);
-          return translateWord({
+          const result = await translateWord({
             text: calm.slice(position, position + text.length),
             sentence: calm,
             position,
             language
           });
+          return adaptWords(result, language);
         }
 
         let translation = "";
@@ -159,7 +188,7 @@ export function createEngine({
           }
           const [translated] = await translateTexts([{ text: piece }], language);
           const separator = translation && !/^(zh|ja|th)\b/.test(language) ? " " : "";
-          translation += separator + translated.trim();
+          translation += separator + adaptWords({ translation: translated.trim() }, language).translation;
           if (index < pieces.length - 1) {
             onPartial?.(translation);
           }

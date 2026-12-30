@@ -1,0 +1,11 @@
+{
+  "name": {
+    "message": "Selection Translator – tłumacz angielsko-polski"
+  },
+  "description": {
+    "message": "Zaznacz angielskie słowo lub zdanie na dowolnej stronie i zobacz tłumaczenie na polski. Działa offline i bez konta."
+  },
+  "action": {
+    "message": "Ucz się zapisanych słów"
+  }
+}

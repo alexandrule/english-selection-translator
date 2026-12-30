@@ -1,0 +1,10 @@
+<resources>
+    <!-- In the menu of other apps for selected text. -->
+    <string name="translate">Dịch ngoại tuyến</string>
+    <string name="close">Đóng</string>
+    <string name="open_in_browser">Mở trong trình duyệt</string>
+    <string name="not_a_page">Không thể hiển thị tệp này tại đây.</string>
+    <string name="no_browser">Điện thoại này không có trình duyệt nào.</string>
+    <string name="no_files_app">Không có ứng dụng nào để chọn tệp.</string>
+    <string name="old_webview">Hãy cập nhật “Android System WebView” trong Cửa hàng Play. Phiên bản hiện tại quá cũ nên trình dịch không chạy được.</string>
+</resources>

@@ -1,0 +1,11 @@
+{
+  "name": {
+    "message": "Selection Translator – traductor de inglés a español"
+  },
+  "description": {
+    "message": "Selecciona una palabra o frase en inglés en cualquier página y mira su traducción al español. Funciona sin conexión y sin cuenta."
+  },
+  "action": {
+    "message": "Aprender las palabras guardadas"
+  }
+}
