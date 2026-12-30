@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "node tools/build.js",
     "bench": "node tools/bench.js",
     "extension:id": "node tools/extension-id.js",
     "smoke:native": "node tools/native-smoke.js",

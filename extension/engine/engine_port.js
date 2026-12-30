@@ -45,11 +45,53 @@ export function serveEngine(port, engine, onActivity = () => {}) {
   });
 }
 
-// The extension's side. Used by the service worker and the extension's pages.
-export function createEngineClient({ chrome = globalThis.chrome } = {}) {
+// Answers the extension's own pages and background worker.
+export function listenForPorts(engine, { chrome = globalThis.chrome, onActivity } = {}) {
+  chrome.runtime.onConnect.addListener((port) => {
+    // Content scripts have a tab; only the extension itself may use the engine.
+    const isOwnPage = port.sender?.id === chrome.runtime.id &&
+      (!port.sender.url || port.sender.url.startsWith(chrome.runtime.getURL("")));
+    if (port.name === ENGINE_PORT && isOwnPage) {
+      serveEngine(port, engine, onActivity);
+    }
+  });
+}
+
+// For browsers without offscreen documents, like Firefox: their background
+// page runs the engine itself. It cannot open a port to itself, so it talks to
+// the engine over a pair of plain objects.
+export function createBackgroundEngine(engine, { chrome = globalThis.chrome } = {}) {
+  listenForPorts(engine, { chrome });
+  return createEngineClient({
+    chrome,
+    connect() {
+      const [client, server] = createPortPair();
+      serveEngine(server, engine);
+      return client;
+    }
+  });
+}
+
+function createPortPair() {
+  const createSide = () => ({ message: [], disconnect: [] });
+  const createPort = (own, other) => ({
+    onMessage: { addListener: (listener) => own.message.push(listener) },
+    onDisconnect: { addListener: (listener) => own.disconnect.push(listener) },
+    postMessage: (message) => queueMicrotask(() => other.message.forEach((listener) => listener(message))),
+    disconnect: () => other.disconnect.forEach((listener) => listener())
+  });
+  const [a, b] = [createSide(), createSide()];
+  return [createPort(a, b), createPort(b, a)];
+}
+
+// The extension's side. Used by the background worker and the extension's pages.
+export function createEngineClient({ chrome = globalThis.chrome, connect } = {}) {
   let starting = null;
 
   async function startHost() {
+    if (connect || !chrome.offscreen) {
+      return;
+    }
     const url = chrome.runtime.getURL(HOST_PAGE);
     const running = await chrome.runtime.getContexts({
       contextTypes: ["OFFSCREEN_DOCUMENT"],
@@ -86,7 +128,7 @@ export function createEngineClient({ chrome = globalThis.chrome } = {}) {
       return { ok: false, errorCode: "CANCELLED" };
     }
     return new Promise((resolve) => {
-      const port = chrome.runtime.connect({ name: ENGINE_PORT });
+      const port = connect ? connect() : chrome.runtime.connect({ name: ENGINE_PORT });
       const finish = (result) => {
         signal?.removeEventListener("abort", cancel);
         port.disconnect();

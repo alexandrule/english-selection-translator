@@ -10,6 +10,8 @@ Select English text on any web page and click the button next to it to read it i
 
 Tabs that were already open need a refresh before the button appears in them.
 
+For Firefox 140 or newer, run `npm run build`, open `about:debugging#/runtime/this-firefox`, click `Load Temporary Add-on` and choose `dist/firefox/manifest.json`. Firefox removes it when it closes, until the add-on is signed by Mozilla. The same command writes a zip per browser for the stores. Claude and Codex work in Chrome only.
+
 ## How It Translates
 
 The built-in translator runs on your computer: [Bergamot](https://github.com/browsermt/bergamot-translator), the engine behind Firefox's translations, compiled to WebAssembly, with Mozilla's models from English into 57 languages. The text you select never leaves the computer.
@@ -17,7 +19,7 @@ The built-in translator runs on your computer: [Bergamot](https://github.com/bro
 - A word is translated in its sentence, so "bank" in "the bank of the river" becomes the right word. The popup shows the translated sentence with the word highlighted. When the engine cannot tell which word of the translation matches, the popup shows the whole sentence.
 - Longer text appears piece by piece, up to 10,000 characters at a time.
 - Models come from Mozilla's public storage, are checked against the SHA-256 in `extension/engine/models.js` and are kept in the browser's cache storage. `node tools/update-models.js` writes that file again from Mozilla's current list.
-- The engine runs in an offscreen document that closes after 2 minutes without use, which frees its memory (about 300 MB).
+- In Chrome the engine runs in an offscreen document that closes after 2 minutes without use, which frees its memory (about 300 MB). In Firefox it runs in the background page.
 - Idioms are often translated word for word. Claude and Codex do better there.
 
 ## Claude and Codex

@@ -4,7 +4,7 @@ import { gzipSync } from "node:zlib";
 import test from "node:test";
 
 import { createEngine, splitText } from "../extension/engine/engine.js";
-import { createEngineClient, serveEngine } from "../extension/engine/engine_port.js";
+import { createBackgroundEngine, createEngineClient, serveEngine } from "../extension/engine/engine_port.js";
 import { LANGUAGES, getLanguageLabel, guessLanguage } from "../extension/engine/languages.js";
 import { MODELS_URL } from "../extension/engine/models.js";
 import { createModelStore } from "../extension/engine/model_store.js";
@@ -303,6 +303,32 @@ test("the extension talks to the engine over a port", async () => {
 
   const long = await translateSelectionLocally({ ...message, text: "a".repeat(10_001) }, options);
   assert.equal(long.errorCode, "TEXT_TOO_LARGE");
+});
+
+test("without offscreen documents the background page runs the engine itself", async () => {
+  const listeners = [];
+  const chrome = {
+    runtime: {
+      id: "me",
+      getURL: (path) => `moz-extension://id/${path}`,
+      onConnect: { addListener: (listener) => listeners.push(listener) }
+    }
+  };
+  const engine = { translate: async ({ text }) => ({ translation: text.toUpperCase() }) };
+  const client = createBackgroundEngine(engine, { chrome });
+  assert.deepEqual(await client.translate({ text: "hi", language: "de" }),
+    { id: 1, type: "result", ok: true, translation: "HI" });
+
+  // Other pages of the extension may connect; web pages may not.
+  const connectFrom = (sender) => {
+    let served = false;
+    const event = { addListener: () => { served = true; } };
+    listeners[0]({ name: "translation-engine", sender, onMessage: event, onDisconnect: event });
+    return served;
+  };
+  assert.equal(connectFrom({ id: "me", url: "moz-extension://id/welcome.html" }), true);
+  assert.equal(connectFrom({ id: "me", url: "https://example.com/" }), false);
+  assert.equal(connectFrom({ id: "other", url: "moz-extension://id/welcome.html" }), false);
 });
 
 test("languages have names and the browser's language is found", () => {

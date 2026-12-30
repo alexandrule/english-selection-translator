@@ -1,3 +1,4 @@
 AGENTS.md
 .chrome-extension-key.pem
 node_modules/
+dist/

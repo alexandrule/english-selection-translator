@@ -12,13 +12,15 @@ import {
   translateSelectionWithNativeHost
 } from "./service_logic.js";
 
-export const TRANSLATE_PORT_NAME = "translate-selection";
-import { createEngineClient } from "./engine/engine_port.js";
+import { createEngine } from "./engine/engine.js";
+import { createBackgroundEngine, createEngineClient } from "./engine/engine_port.js";
 import { guessLanguage } from "./engine/languages.js";
 import { formatDue } from "./learn_logic.js";
 import { DEFAULT_SETTINGS, getProviderOptions } from "./settings.js";
 import { createTranslationCache } from "./translation_cache.js";
 import { createVocabularyStore } from "./vocabulary_store.js";
+
+export const TRANSLATE_PORT_NAME = "translate-selection";
 
 const translationCache = createTranslationCache({
   storage: {
@@ -29,7 +31,7 @@ const translationCache = createTranslationCache({
 });
 
 const vocabulary = createVocabularyStore();
-const engine = createEngineClient();
+const engine = chrome.offscreen ? createEngineClient() : createBackgroundEngine(createEngine());
 
 const LEARN_PAGE = "learn.html";
 const DUE_ALARM = "words-due";
