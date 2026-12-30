@@ -94,7 +94,16 @@
     let scrollFrame = null;
     const offsets = new Map();
 
+    // After the extension is updated, pages keep the old script without it.
+    function extensionGone() {
+      return !chrome.runtime?.id;
+    }
+
     function updateSelectionUi() {
+      if (extensionGone()) {
+        hideUi();
+        return;
+      }
       if (selectingInPopup || captionWord) {
         return;
       }
@@ -500,6 +509,12 @@
     }
 
     function startTranslation(prepared = null) {
+      if (extensionGone()) {
+        // Closing the popup also tells a video caption that its word is done.
+        closePort(prepared);
+        hideUi();
+        return;
+      }
       const requestId = startPendingRequest();
       contextRequestId = null;
       showPopup(t("Translating..."), false, { loading: true });
@@ -874,6 +889,10 @@
         return;
       }
       if (action === "open-reader") {
+        if (extensionGone()) {
+          hideUi();
+          return;
+        }
         chrome.runtime.sendMessage({ type: "OPEN_PDF" });
         return;
       }

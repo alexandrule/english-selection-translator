@@ -233,6 +233,49 @@ test("the prepared port is replaced when the worker drops it before the click", 
   ]);
 });
 
+test("selecting text after the extension was reloaded shows no button and throws nothing", async () => {
+  const { SelectionTranslatorContentLogic, SelectionTranslatorContentUi } = await loadUi();
+  const chrome = createFakeStreamingChrome();
+  const ui = SelectionTranslatorContentUi.createSelectionTranslatorUi({
+    document: new FakeDocument(),
+    window: createFakeWindow(),
+    chrome,
+    logic: SelectionTranslatorContentLogic,
+    translateTimeoutMs: 200
+  });
+
+  // Chrome takes chrome.runtime away from the scripts of pages that stay open.
+  chrome.runtime = undefined;
+  ui.updateSelectionUi();
+
+  // The button is only built the first time it is shown.
+  assert.equal(ui.elements.button, undefined);
+  assert.equal(chrome.ports.length, 0);
+});
+
+test("a button shown before the extension was reloaded hides instead of translating", async () => {
+  const { SelectionTranslatorContentLogic, SelectionTranslatorContentUi } = await loadUi();
+  const chrome = createFakeStreamingChrome();
+  const ui = SelectionTranslatorContentUi.createSelectionTranslatorUi({
+    document: new FakeDocument(),
+    window: createFakeWindow(),
+    chrome,
+    logic: SelectionTranslatorContentLogic,
+    translateTimeoutMs: 200
+  });
+
+  ui.updateSelectionUi();
+  assert.equal(ui.elements.button.hidden, false);
+  chrome.runtime = undefined;
+  ui.elements.button.dispatchEvent(createFakeEvent("click", ui.elements.button));
+
+  assert.equal(ui.elements.button.hidden, true);
+  // No popup was opened, and the port from before the reload was closed.
+  assert.equal(ui.elements.popup?.hidden ?? true, true);
+  assert.equal(chrome.ports.length, 1);
+  assert.equal(chrome.ports[0].disconnected, true);
+});
+
 test("closing the popup disconnects the streaming port", async () => {
   const { SelectionTranslatorContentLogic, SelectionTranslatorContentUi } = await loadUi();
   const chrome = createFakeStreamingChrome();
@@ -930,6 +973,7 @@ function createFakeStreamingChrome() {
   return {
     ports,
     runtime: {
+      id: "extension",
       lastError: null,
       sendMessage() {
         throw new Error("streaming UI should use a port");
@@ -997,6 +1041,7 @@ function createFakeWindow() {
 function createFakeChrome({ respond = true } = {}) {
   return {
     runtime: {
+      id: "extension",
       lastError: null,
       sendMessage(_message, callback) {
         if (respond) {
