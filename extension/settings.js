@@ -2,7 +2,9 @@
 // An empty model or effort means "use the CLI's own default" (no flag is passed).
 
 export const DEFAULT_SETTINGS = {
-  provider: "codex",
+  // "local" is the built-in translator.
+  provider: "local",
+  targetLang: "ro",
   claudeModel: "haiku",
   claudeEffort: "low",
   codexModel: "",
@@ -23,9 +25,10 @@ export const MODEL_SUGGESTIONS = {
 
 export function getProviderOptions(settings) {
   const merged = { ...DEFAULT_SETTINGS, ...settings };
-  const provider = merged.provider === "claude" ? "claude" : "codex";
+  const provider = ["claude", "codex"].includes(merged.provider) ? merged.provider : "local";
   return {
     provider,
+    targetLang: merged.targetLang || DEFAULT_SETTINGS.targetLang,
     model: String(merged[`${provider}Model`] || "").trim(),
     effort: String(merged[`${provider}Effort`] || "").trim()
   };

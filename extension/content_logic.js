@@ -36,28 +36,42 @@
 
   // The sentence around a selected page range, or "" when there is none.
   function getSentence(range, win) {
+    return findSentence(range, win).sentence;
+  }
+
+  // The same sentence, and where the selected text starts in it.
+  function findSentence(range, win) {
     const start = range?.startContainer;
     if (!start || !win.getComputedStyle) {
-      return "";
+      return { sentence: "", start: 0 };
     }
     const before = collectText(start, range.startOffset, "previousNode", win);
     const selected = collapseSpaces(range.toString());
     const after = collectText(range.endContainer, range.endOffset, "nextNode", win);
-    return pickSentence(before, selected, after);
+    return locateSentence(before, selected, after);
   }
 
   function pickSentence(before, selected, after) {
+    return locateSentence(before, selected, after).sentence;
+  }
+
+  function locateSentence(before, selected, after) {
     const text = before + selected + after;
     const start = before.length + selected.length - selected.trimStart().length;
     const end = before.length + selected.trimEnd().length;
     const segments = new Intl.Segmenter("en", { granularity: "sentence" }).segment(text);
     let sentence = "";
+    let sentenceStart = 0;
     for (const { segment, index } of segments) {
       if (index < end && index + segment.length > start) {
+        sentenceStart = sentence ? sentenceStart : index;
         sentence += segment;
       }
     }
-    return normalizeSelectedText(sentence);
+    return {
+      sentence: normalizeSelectedText(sentence),
+      start: collapseSpaces(text.slice(sentenceStart, start)).trimStart().length
+    };
   }
 
   // Reads text from a range boundary until the paragraph or line ends.
@@ -111,7 +125,9 @@
   root.SelectionTranslatorContentLogic = {
     canSaveWord,
     cleanWord,
+    findSentence,
     getSentence,
+    locateSentence,
     pickSentence,
     normalizeSelectedText,
     buildTranslateMessage,

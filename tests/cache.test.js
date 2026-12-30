@@ -160,20 +160,37 @@ test("a broken cache never blocks a translation", async () => {
 test("settings default to the fast models", () => {
   assert.deepEqual(getProviderOptions({ provider: "claude" }), {
     provider: "claude",
+    targetLang: "ro",
     model: "haiku",
     effort: "low"
   });
-  assert.deepEqual(getProviderOptions({}), {
+  assert.deepEqual(getProviderOptions({ provider: "codex", targetLang: "de" }), {
     provider: "codex",
+    targetLang: "de",
     model: "",
     effort: "low"
   });
-  assert.equal(DEFAULT_SETTINGS.provider, "codex");
+});
+
+test("the built-in translator is the default", () => {
+  assert.deepEqual(getProviderOptions({}), {
+    provider: "local",
+    targetLang: "ro",
+    model: "",
+    effort: ""
+  });
+});
+
+test("cached translations are kept apart by language", () => {
+  const base = { provider: "codex", text: "Hello" };
+  assert.notEqual(createCacheKey(base), createCacheKey({ ...base, targetLang: "de" }));
+  // Translations cached before other languages existed are still found.
+  assert.equal(createCacheKey({ ...base, targetLang: "ro" }), '["codex","","","Hello"]');
 });
 
 test("settings allow clearing model and effort back to CLI defaults", () => {
   assert.deepEqual(
     getProviderOptions({ provider: "claude", claudeModel: "", claudeEffort: "" }),
-    { provider: "claude", model: "", effort: "" }
+    { provider: "claude", targetLang: "ro", model: "", effort: "" }
   );
 });

@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "English to Romanian Selection Translator",
-  "short_name": "RO Translator",
-  "version": "0.3.1",
-  "description": "Translate selected English text to Romanian with a local native bridge.",
+  "name": "English Selection Translator",
+  "short_name": "Selection Translator",
+  "version": "0.4.0",
+  "description": "Select English text on any page to translate it into your language. Works offline, without an account.",
   "permissions": [
     "alarms",
     "contextMenus",
     "nativeMessaging",
+    "offscreen",
     "storage",
     "unlimitedStorage"
   ],
@@ -36,5 +37,12 @@
   "action": {
     "default_title": "Learn saved words"
   },
+  "host_permissions": [
+    "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAy+iWzNN3xq5rfBlpMIcKgcI4/hpxZ83iZxqrUodfbd16L+7npquAxt+aVKhJP40OnmBARFuSbgbjN2UAjw1zMTr6RGz3mw0DB4EEMwRHprIl2A8QT9B+THQjubAA/Jn+G7RcJ55wEnZlik1dN5RbvRF7w73vEiWRb4e91QVfXd1lzcAPAwRCuk3dDqv/7NjfO12pNcT6Fa9XzGpeQ/9c3sC75s6ccYiMlQnNXnQaVejc21gr1Sbe6M3OHPyx99lpNhXCs9YFaPv2mQEzMGKQQe/YptlybgSeJAkMXbOMQitRGjdsYn/fN1+UYCs6ZBITu7kVk/32z2X/7GM/b7G3KwIDAQAB"
 }

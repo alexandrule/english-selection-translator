@@ -1,8 +1,10 @@
+import { fillLanguageOptions } from "./language_options.js";
 import { DEFAULT_SETTINGS, EFFORT_OPTIONS, MODEL_SUGGESTIONS } from "./settings.js";
 import { createVocabularyStore } from "./vocabulary_store.js";
 
 const form = document.querySelector("#settings-form");
 const provider = document.querySelector("#provider");
+const targetLang = document.querySelector("#target-lang");
 const status = document.querySelector("#status");
 const diagnosticsButton = document.querySelector("#run-diagnostics");
 const diagnosticsOutput = document.querySelector("#diagnostics-output");
@@ -32,6 +34,7 @@ for (const model of MODEL_SUGGESTIONS.claude) {
 
 chrome.storage.sync.get(DEFAULT_SETTINGS, (settings) => {
   provider.value = settings.provider;
+  fillLanguageOptions(targetLang, settings.targetLang);
   explainSavedWords.checked = settings.explainSavedWords;
   for (const [name, field] of Object.entries(fields)) {
     field.value = settings[name] ?? "";
@@ -132,6 +135,7 @@ async function refreshVocabularySize() {
 function readForm() {
   const settings = {
     provider: provider.value,
+    targetLang: targetLang.value,
     explainSavedWords: explainSavedWords.checked
   };
   for (const [name, field] of Object.entries(fields)) {
@@ -144,6 +148,7 @@ function showProviderSettings() {
   for (const fieldset of document.querySelectorAll(".provider-settings")) {
     fieldset.hidden = fieldset.dataset.provider !== provider.value;
   }
+  document.querySelector("#cli-settings").hidden = provider.value === "local";
 }
 
 function fillEffortOptions(select, efforts) {
@@ -184,18 +189,18 @@ diagnosticsButton.addEventListener("click", async () => {
     );
     appendDiagnostic("Worker ping", ping);
 
-    diagnosticsOutput.textContent += "\n2. Running native bridge test via Chrome...\n";
+    diagnosticsOutput.textContent += '\n2. Translating "hello"...\n';
     const bridge = await sendRuntimeMessageWithTimeout(
       {
         type: "RUN_BRIDGE_DIAGNOSTIC",
         provider: provider.value,
-        model: fields[`${provider.value}Model`].value.trim(),
-        effort: fields[`${provider.value}Effort`].value,
+        model: fields[`${provider.value}Model`]?.value.trim(),
+        effort: fields[`${provider.value}Effort`]?.value,
         nativeTimeoutMs: 30_000
       },
       35_000
     );
-    appendDiagnostic("Bridge test", bridge);
+    appendDiagnostic("Translation test", bridge);
   } catch (error) {
     appendDiagnostic("Diagnostic failure", {
       ok: false,

@@ -32,6 +32,17 @@
     logic
   });
 
+  chrome.storage?.sync.get({ targetLang: "ro" }, (settings) => {
+    if (!chrome.runtime.lastError) {
+      ui.setTargetLanguage(settings.targetLang);
+    }
+  });
+  chrome.storage?.onChanged.addListener((changes, area) => {
+    if (area === "sync" && changes.targetLang) {
+      ui.setTargetLanguage(changes.targetLang.newValue);
+    }
+  });
+
   document.addEventListener("mouseup", ui.handleSelectionEvent);
   document.addEventListener("keyup", ui.handleKeyUp);
   document.addEventListener("selectionchange", ui.handleSelectionEvent);

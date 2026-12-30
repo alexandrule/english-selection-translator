@@ -4,6 +4,7 @@ import { readCodexConfig } from "./codex_config.js";
 import {
   buildExplainSystemPrompt,
   buildExplainUserMessage,
+  getLanguageName,
   parseDetails
 } from "./explain.js";
 
@@ -13,8 +14,8 @@ export const DEFAULT_PROVIDER_TIMEOUT_MS = 100_000;
 export const WARM_IDLE_MS = 60_000;
 
 export function buildTranslationPrompt({ text, sourceLang = "en", targetLang = "ro" }) {
-  const targetName = targetLang === "ro" ? "Romanian" : targetLang;
-  const sourceName = sourceLang === "en" ? "English" : sourceLang;
+  const targetName = getLanguageName(targetLang);
+  const sourceName = getLanguageName(sourceLang);
 
   return [
     `Translate the following ${sourceName} text into ${targetName}.`,
@@ -30,8 +31,8 @@ export function buildTranslationPrompt({ text, sourceLang = "en", targetLang = "
 }
 
 export function buildTranslatorSystemPrompt({ sourceLang = "en", targetLang = "ro" } = {}) {
-  const targetName = targetLang === "ro" ? "Romanian" : targetLang;
-  const sourceName = sourceLang === "en" ? "English" : sourceLang;
+  const targetName = getLanguageName(targetLang);
+  const sourceName = getLanguageName(sourceLang);
 
   return [
     `You are a translator. Translate the ${sourceName} text inside <text>...</text> into ${targetName}.`,
@@ -48,8 +49,8 @@ export function buildTranslatorSystemPrompt({ sourceLang = "en", targetLang = "r
 // explicit instruction keeps a lone word (e.g. "former") from being read as a
 // stray chat message next to the context the claude CLI adds to the turn.
 export function buildClaudeUserMessage({ text, sourceLang = "en", targetLang = "ro" }) {
-  const targetName = targetLang === "ro" ? "Romanian" : targetLang;
-  const sourceName = sourceLang === "en" ? "English" : sourceLang;
+  const targetName = getLanguageName(targetLang);
+  const sourceName = getLanguageName(sourceLang);
 
   return [
     `Translate the ${sourceName} text inside <text> into ${targetName}.`,
@@ -180,11 +181,11 @@ export function createCodexProvider({
       });
     },
 
-    async explain({ text, sentence = "", model = "", effort = "", signal }) {
+    async explain({ text, sentence = "", targetLang = "ro", model = "", effort = "", signal }) {
       return normalizeExplainResult(await runner({
         command,
         args: buildCodexArgs({ config: readConfig(), model, effort }),
-        input: `${buildExplainSystemPrompt()}\n\n${buildExplainUserMessage({ text, sentence })}`,
+        input: `${buildExplainSystemPrompt({ targetLang })}\n\n${buildExplainUserMessage({ text, sentence })}`,
         timeoutMs,
         signal
       }));
@@ -353,10 +354,10 @@ export function createClaudeProvider({
       });
     },
 
-    async explain({ text, sentence = "", model = "", effort = "", signal }) {
+    async explain({ text, sentence = "", targetLang = "ro", model = "", effort = "", signal }) {
       return normalizeExplainResult(await runner({
         command,
-        args: buildClaudeArgs({ model, effort, systemPrompt: buildExplainSystemPrompt() }),
+        args: buildClaudeArgs({ model, effort, systemPrompt: buildExplainSystemPrompt({ targetLang }) }),
         input: buildExplainUserMessage({ text, sentence }),
         timeoutMs,
         signal

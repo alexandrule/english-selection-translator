@@ -33,6 +33,10 @@
     let popupPageText = "";
     // Sentence around the selection when the popup opened.
     let popupSentence = "";
+    let popupSentenceStart = 0;
+    // The popup sentence in the target language, from the built-in translator.
+    let sentenceTranslation = "";
+    let targetLang = "ro";
     // Ignores a save that finishes after the popup moved on.
     let saveSerial = 0;
     // The word last looked up among the saved words, and what was found.
@@ -155,12 +159,13 @@
         startPendingRequest();
         contextRequestId = message.requestId ?? null;
         showPopup("Translating...", false, { loading: true });
-        sendResponse?.({ ok: true });
+        sendResponse?.({ ok: true, ...getContext() });
         return true;
       }
 
       if (
         (message?.type === "SHOW_TRANSLATION_PROGRESS" ||
+          message?.type === "SHOW_TRANSLATION_DOWNLOAD" ||
           message?.type === "SHOW_TRANSLATION_RESULT") &&
         message.requestId !== undefined &&
         message.requestId !== contextRequestId
@@ -179,6 +184,12 @@
         return true;
       }
 
+      if (message?.type === "SHOW_TRANSLATION_DOWNLOAD") {
+        showDownload(message);
+        sendResponse?.({ ok: true });
+        return true;
+      }
+
       if (message?.type !== "SHOW_TRANSLATION_RESULT") {
         return false;
       }
@@ -186,7 +197,7 @@
       selectedText = logic.normalizeSelectedText(message.originalText || selectedText);
       cancelPendingRequest();
       if (message.result?.ok) {
-        showPopup(message.result.translation || "");
+        showResult(message.result);
       } else {
         showPopup(message.result?.message || "Translation failed.", true);
         showDiagnostic(message.result?.errorCode);
@@ -347,7 +358,7 @@
         return;
       }
 
-      chrome.runtime.sendMessage(logic.buildTranslateMessage(selectedText), (response) => {
+      chrome.runtime.sendMessage(buildRequest(), (response) => {
         if (requestId !== requestSerial) {
           return;
         }
@@ -361,7 +372,7 @@
         }
 
         if (response?.ok) {
-          showPopup(response.translation || "");
+          showResult(response);
           return;
         }
 
@@ -391,6 +402,10 @@
           showPopup(message.text, false, { streaming: true });
           return;
         }
+        if (message?.type === "download") {
+          showDownload(message);
+          return;
+        }
         if (message?.type !== "result") {
           return;
         }
@@ -400,7 +415,7 @@
         closePort(port);
         const response = message.result;
         if (response?.ok) {
-          showPopup(response.translation || "");
+          showResult(response);
           return;
         }
         showPopup(response?.message || "Translation failed.", true);
@@ -419,7 +434,67 @@
         showDiagnostic("NATIVE_HOST_UNAVAILABLE");
       });
 
-      port.postMessage(logic.buildTranslateMessage(selectedText));
+      port.postMessage(buildRequest());
+    }
+
+    // The built-in translator uses the sentence to pick the right meaning. The
+    // other providers are not sent it.
+    function buildRequest() {
+      return { ...logic.buildTranslateMessage(selectedText), ...getContext() };
+    }
+
+    function getContext() {
+      const sentence = getSentenceToSave();
+      return sentence ? { sentence, start: popupSentenceStart } : {};
+    }
+
+    function showResult({ translation = "", sentence }) {
+      showPopup(translation);
+      if (sentence?.text) {
+        sentenceTranslation = sentence.text;
+        elements.sentence.replaceChildren(...highlightParts(sentence));
+        elements.sentenceBox.hidden = false;
+        placePopup();
+      }
+    }
+
+    function highlightParts({ text, parts = [] }) {
+      const nodes = [];
+      let position = 0;
+      for (const { start, end } of parts) {
+        const mark = document.createElement("mark");
+        mark.textContent = text.slice(start, end);
+        nodes.push(text.slice(position, start), mark);
+        position = end;
+      }
+      return [...nodes, text.slice(position)];
+    }
+
+    // The first translation waits for the language; slow connections need long.
+    function showDownload({ loaded, total }) {
+      restartTimeout();
+      const megabytes = (bytes) => (bytes / 1e6).toFixed(0);
+      showPopup(
+        `Getting ${getLanguageName()} ready, only this once: ${megabytes(loaded)} of ${megabytes(total)} MB`,
+        false,
+        { loading: true }
+      );
+    }
+
+    function getLanguageName() {
+      return new Intl.DisplayNames(["en"], { type: "language" }).of(targetLang);
+    }
+
+    function setTargetLanguage(language) {
+      targetLang = language || "ro";
+      labelButton();
+    }
+
+    function labelButton() {
+      if (elements.button) {
+        elements.button.textContent = targetLang.split("-")[0].toUpperCase();
+        elements.button.title = `Translate to ${getLanguageName()}`;
+      }
     }
 
     function closePort(port = activePort) {
@@ -447,6 +522,9 @@
       }
       elements.original.textContent = selectedText;
       elements.result.textContent = text;
+      elements.result.lang = loading || isError ? "en" : targetLang;
+      sentenceTranslation = "";
+      elements.sentenceBox.hidden = true;
       // Screen readers skip the locked text.
       elements.popup.ariaLabel = `${selectedText}: ${text}`;
       elements.result.dataset.state = loading
@@ -472,7 +550,9 @@
     // and then read what it selected. Inert text is left out of both, so it
     // stays inert until the user presses on it to select some.
     function setTextLocked(locked) {
-      for (const element of [elements.original, elements.savedNote, elements.result]) {
+      for (const element of [
+        elements.original, elements.savedNote, elements.result, elements.sentence
+      ]) {
         element.inert = locked;
       }
     }
@@ -481,7 +561,11 @@
       setTextLocked(true);
       anchorRange = getSelectionRange() || (isButtonVisible() ? anchorRange : null);
       popupPageText = logic.getSelectedText(window);
-      popupSentence = logic.canSaveWord?.(popupPageText) ? readSentence() : "";
+      const { sentence, start } = logic.canSaveWord?.(popupPageText)
+        ? readSentence()
+        : { sentence: "", start: 0 };
+      popupSentence = sentence;
+      popupSentenceStart = start;
       popupSide = null;
       offsets.delete(elements.popup);
       elements.popup.hidden = false;
@@ -493,10 +577,10 @@
 
     function readSentence() {
       try {
-        return logic.getSentence(anchorRange, window);
+        return logic.findSentence(anchorRange, window);
       } catch {
         // The sentence is a bonus; never block the translation for it.
-        return "";
+        return { sentence: "", start: 0 };
       }
     }
 
@@ -588,6 +672,7 @@
           word: selectedText,
           translation: elements.result.textContent,
           sentence: getSentenceToSave(),
+          sentenceTranslation,
           url: window.location?.href || "",
           title: document.title || ""
         }, (response) => finish(chrome.runtime.lastError ? null : response));
@@ -656,12 +741,11 @@
       const button = document.createElement("button");
       button.type = "button";
       button.className = "selection-translator-button";
-      button.textContent = "RO";
-      button.title = "Translate to Romanian";
       button.addEventListener("mousedown", (event) => event.preventDefault());
       button.addEventListener("click", translateSelection);
       rootNode.append(button);
       elements.button = button;
+      labelButton();
     }
 
     function ensurePopup() {
@@ -689,6 +773,14 @@
       resultBox.className = "selection-translator-result-box";
       const result = document.createElement("div");
       result.className = "selection-translator-result";
+      result.dir = "auto";
+
+      const sentenceBox = document.createElement("div");
+      sentenceBox.className = "selection-translator-sentence-box";
+      sentenceBox.hidden = true;
+      const sentence = document.createElement("div");
+      sentence.className = "selection-translator-sentence";
+      sentence.dir = "auto";
 
       const diagnostic = document.createElement("div");
       diagnostic.className = "selection-translator-diagnostic";
@@ -725,7 +817,8 @@
       actions.append(saveNewButton, saveButton, copyButton, closeButton);
       originalBox.append(original);
       resultBox.append(result);
-      popup.append(originalBox, savedNote, resultBox, diagnostic, actions);
+      sentenceBox.append(sentence);
+      popup.append(originalBox, savedNote, resultBox, sentenceBox, diagnostic, actions);
       popup.addEventListener("pointerdown", (event) => {
         if (event.isTrusted && !event.target.closest?.("[data-action]")) {
           setTextLocked(false);
@@ -746,6 +839,8 @@
       elements.original = original;
       elements.savedNote = savedNote;
       elements.result = result;
+      elements.sentenceBox = sentenceBox;
+      elements.sentence = sentence;
       elements.diagnostic = diagnostic;
       elements.saveButton = saveButton;
       elements.saveNewButton = saveNewButton;
@@ -770,6 +865,11 @@
 
     function startPendingRequest() {
       requestSerial += 1;
+      restartTimeout();
+      return requestSerial;
+    }
+
+    function restartTimeout() {
       cancelPendingTimer();
       const requestId = requestSerial;
       pendingUiTimer = window.setTimeout(() => {
@@ -778,7 +878,6 @@
           showPopup("Translation timed out.", true);
         }
       }, translateTimeoutMs);
-      return requestId;
     }
 
     function cancelPendingRequest() {
@@ -824,6 +923,7 @@
       hidePopup,
       hideUi,
       scheduleSelectionCheck,
+      setTargetLanguage,
       showPopup,
       updateSelectionUi
     };
@@ -957,6 +1057,34 @@
         to {
           visibility: hidden;
         }
+      }
+
+      .selection-translator-sentence-box {
+        flex: 0 1 auto;
+        min-height: 48px;
+        max-height: min(140px, 25vh);
+        overflow: auto;
+        overscroll-behavior: contain;
+        cursor: text;
+      }
+
+      .selection-translator-sentence-box[hidden] {
+        display: none;
+      }
+
+      .selection-translator-sentence {
+        user-select: text;
+        padding: 0 24px 20px;
+        color: #475569;
+        font-size: 18px;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+      }
+
+      .selection-translator-sentence mark {
+        border-radius: 3px;
+        background: #ccfbf1;
+        color: #115e59;
       }
 
       .selection-translator-diagnostic {

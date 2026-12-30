@@ -11,11 +11,14 @@ const { canSaveWord, cleanWord, normalizeSelectedText } =
 
 export const DATABASE_NAME = "vocabulary";
 export const EXPORT_FORMAT = "ro-translator-vocabulary";
-// Version 1 files have no review progress and can still be imported.
-export const EXPORT_VERSION = 2;
+// Version 1 files have no review progress, version 2 files no language. Both
+// can still be imported.
+export const EXPORT_VERSION = 3;
+// The only language before version 3.
+const FIRST_LANGUAGE = "ro";
 export const MAX_CONTEXTS = 10;
 
-const DATABASE_VERSION = 3;
+const DATABASE_VERSION = 4;
 const WORDS = "words";
 const REVIEWS = "reviews";
 const MAX_FIELD_LENGTH = 2_000;
@@ -97,7 +100,7 @@ export function createVocabularyStore({
   async function upsert(words, entry, wordId) {
     const existing = wordId
       ? await getWord(words, wordId)
-      : await done(words.index("normalized").get(entry.normalized));
+      : await done(words.index("langWord").get([entry.lang, entry.normalized]));
     if (!existing) {
       const word = withForms({
         id: idFactory(),
@@ -130,12 +133,17 @@ export function createVocabularyStore({
   }
 
   return {
-    async save({ word, translation, sentence, url, title, wordId } = {}) {
+    async save({
+      word, translation, sentence, sentenceTranslation, url, title, wordId, lang
+    } = {}) {
       const savedAt = now();
       const entry = createEntry({
         word,
         translation,
-        contexts: [{ text: word, sentence, url, title, translation, savedAt }],
+        lang,
+        contexts: [{
+          text: word, sentence, sentenceTranslation, url, title, translation, savedAt
+        }],
         createdAt: savedAt
       }, savedAt);
       if (!entry) {
@@ -151,14 +159,14 @@ export function createVocabularyStore({
 
     // The saved word, and whether this sentence is already one of its examples.
     // `exact` is false when another form of the word is saved ("gain" for "gains").
-    async find({ word, sentence } = {}) {
+    async find({ word, sentence, lang = FIRST_LANGUAGE } = {}) {
       if (!canSaveWord(word)) {
         return null;
       }
       const normalized = normalizeWord(word);
       const saved = await transact("readonly", async (words) =>
-        await done(words.index("normalized").get(normalized)) ||
-        done(words.index("forms").get(normalized))
+        await done(words.index("langWord").get([lang, normalized])) ||
+        (await done(words.index("forms").getAll(normalized))).find((other) => other.lang === lang)
       );
       const text = cleanField(sentence);
       return saved
@@ -210,7 +218,7 @@ export function createVocabularyStore({
       const normalized = normalizeWord(word);
       return transact("readwrite", async (words) => {
         const existing = await getWord(words, id);
-        const sameWord = await done(words.index("normalized").get(normalized));
+        const sameWord = await done(words.index("langWord").get([existing.lang, normalized]));
         if (sameWord && sameWord.id !== id) {
           throw new VocabularyError("DUPLICATE_WORD", `"${sameWord.word}" is already saved.`);
         }
@@ -241,17 +249,19 @@ export function createVocabularyStore({
       });
     },
 
-    listByDue() {
-      return transact("readonly", (words) => done(words.index("dueAt").getAll()));
+    listByDue({ lang = FIRST_LANGUAGE } = {}) {
+      return transact("readonly", (words) =>
+        // An array sorts after every number: all due dates of the language.
+        done(words.index("langDue").getAll(keyRange.bound([lang], [lang, []]))));
     },
 
     // How many words are due, and when the next one will be (null if none).
-    async getDueSummary() {
+    async getDueSummary({ lang = FIRST_LANGUAGE } = {}) {
       const time = now();
       return transact("readonly", async (words) => {
-        const index = words.index("dueAt");
-        const due = await done(index.count(keyRange.upperBound(time)));
-        const next = await done(index.get(keyRange.lowerBound(time, true)));
+        const index = words.index("langDue");
+        const due = await done(index.count(keyRange.bound([lang], [lang, time])));
+        const next = await done(index.get(keyRange.bound([lang, time], [lang, []], true)));
         return { due, nextDueAt: next?.dueAt ?? null };
       });
     },
@@ -277,6 +287,7 @@ export function createVocabularyStore({
           return (await done(words.index("createdAt").getAll())).map((word) => ({
             word: word.word,
             translation: word.translation,
+            lang: word.lang,
             contexts: word.contexts,
             createdAt: word.createdAt,
             card: word.card,
@@ -291,7 +302,7 @@ export function createVocabularyStore({
       if (data?.format !== EXPORT_FORMAT || !Array.isArray(data.words)) {
         throw new VocabularyError("INVALID_FILE", "This is not a saved words file.");
       }
-      if (![1, EXPORT_VERSION].includes(data.version)) {
+      if (![1, 2, EXPORT_VERSION].includes(data.version)) {
         throw new VocabularyError("UNSUPPORTED_VERSION", "This file needs a different extension version.");
       }
 
@@ -329,8 +340,14 @@ function upgrade(database, transaction, oldVersion) {
     transaction.objectStore(WORDS).createIndex("dueAt", "dueAt");
   }
   if (oldVersion < 3) {
+    transaction.objectStore(WORDS).createIndex("forms", "forms", { multiEntry: true });
+  }
+  if (oldVersion < 4) {
     const words = transaction.objectStore(WORDS);
-    words.createIndex("forms", "forms", { multiEntry: true });
+    // The same word can be saved once per language.
+    words.deleteIndex("normalized");
+    words.createIndex("langWord", ["lang", "normalized"], { unique: true });
+    words.createIndex("langDue", ["lang", "dueAt"]);
     // One pass for every older version, so two passes never overwrite each other.
     words.openCursor().onsuccess = ({ target: { result: cursor } }) => {
       if (cursor) {
@@ -338,6 +355,7 @@ function upgrade(database, transaction, oldVersion) {
           // Words saved before reviews existed are new and due right away.
           card: null,
           dueAt: cursor.value.createdAt,
+          lang: FIRST_LANGUAGE,
           ...cursor.value
         }));
         cursor.continue();
@@ -392,6 +410,7 @@ function createEntry(item, fallbackTime) {
     // The form used in the sentence.
     text: canSaveWord(context?.text) ? cleanWord(context.text) : cleanWord(item.word),
     sentence: cleanField(context?.sentence),
+    sentenceTranslation: cleanField(context?.sentenceTranslation),
     url: cleanUrl(context?.url),
     title: cleanField(context?.title),
     translation: cleanField(context?.translation) || translation,
@@ -401,6 +420,7 @@ function createEntry(item, fallbackTime) {
   return {
     word: cleanWord(item.word),
     normalized: normalizeWord(item.word),
+    lang: cleanLanguage(item.lang),
     translation,
     contexts: mergeContexts([], contexts),
     card: cleanCard(item.card),
@@ -445,6 +465,12 @@ function cleanField(value) {
   return typeof value === "string"
     ? normalizeSelectedText(value).slice(0, MAX_FIELD_LENGTH)
     : "";
+}
+
+function cleanLanguage(value) {
+  return typeof value === "string" && /^[a-z]{2,3}(-[A-Z][a-z]{3})?$/.test(value)
+    ? value
+    : FIRST_LANGUAGE;
 }
 
 function cleanUrl(value) {

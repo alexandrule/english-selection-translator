@@ -1,0 +1,62 @@
+import { createEngineClient } from "./engine/engine_port.js";
+import { LANGUAGES, getLanguageLabel, getLanguageName, guessLanguage } from "./engine/languages.js";
+import { getDownloadSize } from "./engine/model_store.js";
+import { fillLanguageOptions } from "./language_options.js";
+
+const $ = (id) => document.getElementById(id);
+const engine = createEngineClient();
+const button = $("setup").querySelector("button");
+
+const { targetLang } = await chrome.storage.sync.get("targetLang");
+fillLanguageOptions(
+  $("language"),
+  targetLang || guessLanguage([...navigator.languages, chrome.i18n.getUILanguage()])
+);
+await showSize();
+$("language").addEventListener("change", showSize);
+
+$("setup").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const language = $("language").value;
+  if (!language) {
+    return;
+  }
+  await chrome.storage.sync.set({ targetLang: language, provider: "local" });
+  setBusy(true);
+  $("status").textContent = `Getting ${getLanguageName(language)} ready...`;
+  const result = await engine.download(language, {
+    onProgress({ loaded, total }) {
+      $("progress").value = loaded / total;
+    }
+  });
+  setBusy(false);
+  if (!result.ok) {
+    $("status").textContent =
+      "Could not download the language. Check your internet connection and try again.";
+    return;
+  }
+  $("status").textContent = `Ready. ${getLanguageLabel(language)} now works offline too.`;
+  $("size").textContent = "";
+  $("button-label").textContent = language.split("-")[0].toUpperCase();
+  $("try").hidden = false;
+});
+
+function setBusy(busy) {
+  button.disabled = busy;
+  $("language").disabled = busy;
+  $("progress").hidden = !busy;
+}
+
+async function showSize() {
+  const language = $("language").value;
+  $("try").hidden = true;
+  $("status").textContent = "";
+  if (!LANGUAGES.includes(language)) {
+    $("size").textContent = "";
+    return;
+  }
+  const { downloaded } = await engine.status(language);
+  $("size").textContent = downloaded
+    ? "Already on this computer."
+    : `Free, no account. A one-time download of ${Math.round(getDownloadSize(language) / 1e6)} MB, then it works offline.`;
+}

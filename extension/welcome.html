@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Welcome – Selection Translator</title>
+    <link rel="stylesheet" href="welcome.css">
+  </head>
+  <body>
+    <main>
+      <h1>Understand English on any page</h1>
+
+      <form id="setup">
+        <label for="language">Translate English into</label>
+        <div class="row">
+          <select id="language" required></select>
+          <button type="submit">Start</button>
+        </div>
+        <p id="size" class="hint"></p>
+        <progress id="progress" max="1" value="0" hidden></progress>
+        <p id="status" role="status" aria-live="polite"></p>
+      </form>
+
+      <section id="try" hidden>
+        <h2>Try it: double-click a word below, then click <span id="button-label" class="label"></span></h2>
+        <blockquote lang="en">
+          <p>He sat on the bank of the river and watched a bat fly out of the cave. The company turned down the offer, but prices are likely to rise.</p>
+        </blockquote>
+        <p class="hint">
+          It works the same way on every page you open from now on. Press Save in the popup to keep a word,
+          then click the extension's icon to practise it. Tabs that were already open need a refresh first.
+        </p>
+      </section>
+    </main>
+    <script src="content_logic.js"></script>
+    <script src="content_ui.js"></script>
+    <script src="content_script.js"></script>
+    <script type="module" src="welcome.js"></script>
+  </body>
+</html>

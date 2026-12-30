@@ -3,14 +3,18 @@ import {
   createContextMenuProperties,
   createNativeSession,
   explainWordWithNativeHost,
+  getProgress,
   prepareSelectionTranslation,
   runBridgeDiagnostic,
   translateContextMenuSelection,
+  translateSelectionLocally,
   translateSelectionStreaming,
   translateSelectionWithNativeHost
 } from "./service_logic.js";
 
 export const TRANSLATE_PORT_NAME = "translate-selection";
+import { createEngineClient } from "./engine/engine_port.js";
+import { guessLanguage } from "./engine/languages.js";
 import { formatDue } from "./learn_logic.js";
 import { DEFAULT_SETTINGS, getProviderOptions } from "./settings.js";
 import { createTranslationCache } from "./translation_cache.js";
@@ -25,6 +29,7 @@ const translationCache = createTranslationCache({
 });
 
 const vocabulary = createVocabularyStore();
+const engine = createEngineClient();
 
 const LEARN_PAGE = "learn.html";
 const DUE_ALARM = "words-due";
@@ -32,13 +37,23 @@ let badgeUpdate = Promise.resolve();
 
 installContextMenu();
 
-chrome.runtime.onInstalled.addListener(installContextMenu);
+chrome.runtime.onInstalled.addListener(async (details) => {
+  await chooseFirstSettings(details);
+  installContextMenu();
+});
 chrome.runtime.onStartup?.addListener(installContextMenu);
 
 // Runs whenever the worker starts, including browser startup.
 updateBadge();
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === DUE_ALARM) {
+    updateBadge();
+  }
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "sync" && changes.targetLang) {
+    installContextMenu();
     updateBadge();
   }
 });
@@ -57,7 +72,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   if (message?.type === "SAVE_WORD") {
-    vocabulary.save(message)
+    getTargetLang()
+      .then((lang) => vocabulary.save({ ...message, lang }))
       .then(({ status, word, context }) => {
         sendResponse({ ok: true, status });
         updateBadge();
@@ -66,7 +82,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         }
       })
       .catch((error) => {
-        console.error("[RO Translator] could not save word", error);
+        console.error("[Selection Translator] could not save word", error);
         sendResponse({ ok: false, errorCode: error?.code || "SAVE_FAILED" });
       });
     return true;
@@ -77,14 +93,15 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       .then((word) => explainWord(word, message.context))
       .then(sendResponse)
       .catch((error) => {
-        console.error("[RO Translator] could not get word details", error);
+        console.error("[Selection Translator] could not get word details", error);
         sendResponse({ ok: false, errorCode: error?.code || "EXPLAIN_FAILED", message: error?.message });
       });
     return true;
   }
 
   if (message?.type === "FIND_WORD") {
-    vocabulary.find(message)
+    getTargetLang()
+      .then((lang) => vocabulary.find({ ...message, lang }))
       .then((found) => sendResponse({
         ok: true,
         saved: found && {
@@ -97,7 +114,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         }
       }))
       .catch((error) => {
-        console.error("[RO Translator] could not look up word", error);
+        console.error("[Selection Translator] could not look up word", error);
         sendResponse({ ok: false });
       });
     return true;
@@ -126,10 +143,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     runDiagnostic(message)
       .then(sendResponse)
       .catch((error) => {
-        console.error("[RO Translator] diagnostic failed", error);
+        console.error("[Selection Translator] diagnostic failed", error);
         sendResponse({
           ok: false,
-          provider: message.provider || "codex",
+          provider: message.provider || "local",
           elapsedMs: 0,
           errorCode: "SERVICE_WORKER_ERROR",
           message: "Translator worker failed."
@@ -145,7 +162,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   translateFromSelection(message)
     .then(sendResponse)
     .catch((error) => {
-      console.error("[RO Translator] service worker failed", error);
+      console.error("[Selection Translator] service worker failed", error);
       sendResponse({
         ok: false,
         errorCode: "SERVICE_WORKER_ERROR",
@@ -187,7 +204,7 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener((message) => {
     if (message?.type === "PREPARE_TRANSLATION") {
       prepareFromSelection(message, session).catch((error) => {
-        console.warn("[RO Translator] could not prepare the translation", error);
+        console.warn("[Selection Translator] could not prepare the translation", error);
       });
       return;
     }
@@ -198,11 +215,12 @@ chrome.runtime.onConnect.addListener((port) => {
     streamFromSelection(message, {
       session,
       signal: abortController.signal,
-      onPartial: (text) => post({ type: "partial", text })
+      onPartial: (text) => post({ type: "partial", text }),
+      onProgress: (progress) => post({ type: "download", ...getProgress(progress) })
     })
       .then((result) => post({ type: "result", result }))
       .catch((error) => {
-        console.error("[RO Translator] streaming translation failed", error);
+        console.error("[Selection Translator] streaming translation failed", error);
         post({
           type: "result",
           result: {
@@ -223,38 +241,79 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   translateContextSelection(info, tab);
 });
 
-function installContextMenu() {
+async function installContextMenu() {
   if (!chrome.contextMenus) {
     return;
   }
 
+  const targetLang = await getTargetLang();
   chrome.contextMenus.remove(CONTEXT_MENU_ID, () => {
     void chrome.runtime.lastError;
-    chrome.contextMenus.create(createContextMenuProperties());
+    chrome.contextMenus.create(createContextMenuProperties(targetLang), () => {
+      // Two calls at the same time: the other one created it.
+      void chrome.runtime.lastError;
+    });
   });
+}
+
+async function chooseFirstSettings({ reason, previousVersion }) {
+  const stored = await chrome.storage.sync.get(["provider", "targetLang"]);
+  if (reason === "update" && isBefore(previousVersion, "0.4.0") && !stored.provider) {
+    // Codex was the default until the built-in translator came.
+    await chrome.storage.sync.set({ provider: "codex", targetLang: "ro" });
+    return;
+  }
+  if (reason !== "install") {
+    return;
+  }
+  if (!stored.targetLang) {
+    const guess = guessLanguage([
+      ...await chrome.i18n.getAcceptLanguages(),
+      chrome.i18n.getUILanguage()
+    ]);
+    if (guess) {
+      await chrome.storage.sync.set({ targetLang: guess });
+    }
+  }
+  await chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") });
+}
+
+function isBefore(version, limit) {
+  return String(version).localeCompare(limit, "en", { numeric: true }) < 0;
+}
+
+async function getTargetLang() {
+  return getProviderOptions(await getSettings()).targetLang;
 }
 
 async function explainAfterSave(word, context) {
   try {
-    const { explainSavedWords } = await getSettings();
-    if (!explainSavedWords) {
+    const settings = await getSettings();
+    if (!settings.explainSavedWords || getProviderOptions(settings).provider === "local") {
       return;
     }
     const result = await explainWord(word, context);
     if (!result.ok) {
       // The learn page offers to try again.
-      console.warn("[RO Translator] no word details", result.errorCode);
+      console.warn("[Selection Translator] no word details", result.errorCode);
     }
   } catch (error) {
-    console.warn("[RO Translator] no word details", error);
+    console.warn("[Selection Translator] no word details", error);
   }
 }
 
 async function explainWord(word, context) {
   const { provider, model, effort } = getProviderOptions(await getSettings());
+  if (provider === "local") {
+    return {
+      ok: false,
+      errorCode: "PROVIDER_UNAVAILABLE",
+      message: "Word details need Claude or Codex. Choose one in the options."
+    };
+  }
   const result = await explainWordWithNativeHost(
     { text: context.text || word.word, sentence: context.sentence },
-    { provider, model, effort, connectNative }
+    { provider, model, effort, targetLang: word.lang, connectNative }
   );
   if (!result.ok) {
     return result;
@@ -266,7 +325,7 @@ async function explainWord(word, context) {
 // Shows how many words are due and wakes up again when the next one is.
 function updateBadge() {
   badgeUpdate = badgeUpdate.then(async () => {
-    const { due, nextDueAt } = await vocabulary.getDueSummary();
+    const { due, nextDueAt } = await vocabulary.getDueSummary({ lang: await getTargetLang() });
     await chrome.action.setBadgeBackgroundColor({ color: "#0f766e" });
     await chrome.action.setBadgeTextColor?.({ color: "#ffffff" });
     await chrome.action.setBadgeText({ text: due > 999 ? "999+" : due ? String(due) : "" });
@@ -276,7 +335,7 @@ function updateBadge() {
       await chrome.alarms.create(DUE_ALARM, { when: nextDueAt });
     }
   }).catch((error) => {
-    console.error("[RO Translator] could not update the badge", error);
+    console.error("[Selection Translator] could not update the badge", error);
   });
 }
 
@@ -301,13 +360,17 @@ async function runDiagnostic(message) {
     provider: message.provider || settings.provider
   });
   // The options page sends its current (possibly unsaved) form values.
-  const provider = saved.provider;
+  const { provider, targetLang } = saved;
+  if (provider === "local") {
+    return runLocalDiagnostic(targetLang);
+  }
   const model = typeof message.model === "string" ? message.model.trim() : saved.model;
   const effort = typeof message.effort === "string" ? message.effort.trim() : saved.effort;
   const result = await runBridgeDiagnostic({
     provider,
     model,
     effort,
+    targetLang,
     nativeTimeoutMs: message.nativeTimeoutMs || 30_000,
     sendNativeMessage
   });
@@ -315,14 +378,27 @@ async function runDiagnostic(message) {
   return result;
 }
 
+async function runLocalDiagnostic(targetLang) {
+  const startedAt = Date.now();
+  const result = await translateSelectionLocally(
+    { type: "TRANSLATE_SELECTION", text: "hello" },
+    { targetLang, engine }
+  );
+  return { ...result, provider: "local", elapsedMs: Date.now() - startedAt };
+}
+
 async function translateFromSelection(message) {
-  const { provider, model, effort } = getProviderOptions(await getSettings());
+  const { provider, model, effort, targetLang } = getProviderOptions(await getSettings());
   const startedAt = Date.now();
 
-  const result = await translateSelectionWithNativeHost(message, {
+  const result = provider === "local" ? await translateSelectionLocally(message, {
+    targetLang,
+    engine
+  }) : await translateSelectionWithNativeHost(message, {
     provider,
     model,
     effort,
+    targetLang,
     cache: translationCache,
     sendNativeMessage
   });
@@ -331,24 +407,35 @@ async function translateFromSelection(message) {
 }
 
 async function prepareFromSelection(message, session) {
-  const { provider, model, effort } = getProviderOptions(await getSettings());
+  const { provider, model, effort, targetLang } = getProviderOptions(await getSettings());
+  if (provider === "local") {
+    return engine.prepare(targetLang);
+  }
   return prepareSelectionTranslation(message, {
     provider,
     model,
     effort,
+    targetLang,
     cache: translationCache,
     session
   });
 }
 
-async function streamFromSelection(message, { session, signal, onPartial }) {
-  const { provider, model, effort } = getProviderOptions(await getSettings());
+async function streamFromSelection(message, { session, signal, onPartial, onProgress }) {
+  const { provider, model, effort, targetLang } = getProviderOptions(await getSettings());
   const startedAt = Date.now();
 
-  const result = await translateSelectionStreaming(message, {
+  const result = provider === "local" ? await translateSelectionLocally(message, {
+    targetLang,
+    engine,
+    onPartial,
+    onProgress,
+    signal
+  }) : await translateSelectionStreaming(message, {
     provider,
     model,
     effort,
+    targetLang,
     cache: translationCache,
     connectNative,
     sendNativeMessage,
@@ -363,7 +450,7 @@ async function streamFromSelection(message, { session, signal, onPartial }) {
 }
 
 async function translateContextSelection(info, tab) {
-  const { provider, model, effort } = getProviderOptions(await getSettings());
+  const { provider, model, effort, targetLang } = getProviderOptions(await getSettings());
   const startedAt = Date.now();
 
   try {
@@ -371,6 +458,8 @@ async function translateContextSelection(info, tab) {
       provider,
       model,
       effort,
+      targetLang,
+      engine,
       cache: translationCache,
       connectNative,
       sendNativeMessage,
@@ -378,7 +467,7 @@ async function translateContextSelection(info, tab) {
     });
     logTranslationResult("context-menu", provider, startedAt, result.result || result);
   } catch (error) {
-    console.error("[RO Translator] context menu translation failed", error);
+    console.error("[Selection Translator] context menu translation failed", error);
     if (tab?.id !== undefined) {
       await sendTabMessage(tab.id, {
         type: "SHOW_TRANSLATION_RESULT",
@@ -435,8 +524,8 @@ function logTranslationResult(source, provider, startedAt, result) {
   };
 
   if (result?.ok) {
-    console.info("[RO Translator] translation complete", payload);
+    console.info("[Selection Translator] translation complete", payload);
   } else {
-    console.warn("[RO Translator] translation failed", payload);
+    console.warn("[Selection Translator] translation failed", payload);
   }
 }

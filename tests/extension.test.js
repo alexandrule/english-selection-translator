@@ -127,7 +127,7 @@ test("service worker default timeout allows slow local CLI startup", () => {
 test("service worker exposes a selection-only context menu item", () => {
   assert.deepEqual(createContextMenuProperties(), {
     id: CONTEXT_MENU_ID,
-    title: "RO: Translate selection to Romanian",
+    title: "Translate selection to Romanian",
     contexts: ["selection"]
   });
 });

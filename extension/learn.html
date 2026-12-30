@@ -23,13 +23,14 @@
           <p id="card-word" lang="en"></p>
           <p id="card-sentence" lang="en"></p>
           <div id="card-answer" aria-live="polite" hidden>
-            <p id="card-translation" lang="ro"></p>
-            <p id="card-others" class="hint" lang="ro"></p>
+            <p id="card-translation" dir="auto"></p>
+            <p id="card-others" class="hint" dir="auto"></p>
+            <p id="card-sentence-translation" class="hint" dir="auto"></p>
             <div id="card-details">
               <p id="card-grammar" class="hint" lang="en"></p>
-              <p id="card-meaning">In this sentence: <strong lang="ro"></strong></p>
+              <p id="card-meaning">In this sentence: <strong dir="auto"></strong></p>
               <p id="card-example" lang="en"></p>
-              <p id="card-example-translation" class="hint" lang="ro"></p>
+              <p id="card-example-translation" class="hint" dir="auto"></p>
             </div>
             <a id="card-source" target="_blank" rel="noreferrer noopener"></a>
           </div>
@@ -46,7 +47,7 @@
           <h2 id="words-title">Saved words</h2>
           <p id="word-count" class="hint"></p>
         </div>
-        <input id="search" type="search" placeholder="Search English or Romanian" aria-label="Search saved words" autocomplete="off">
+        <input id="search" type="search" placeholder="Search words or translations" aria-label="Search saved words" autocomplete="off">
         <div id="details-tools" hidden>
           <button id="add-details" type="button"></button>
           <p id="details-status" class="hint" role="status" aria-live="polite"></p>

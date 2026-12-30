@@ -10,6 +10,7 @@ import {
   splitSentence
 } from "./learn_logic.js";
 import { RATINGS, previewReviews } from "./scheduler.js";
+import { DEFAULT_SETTINGS, getProviderOptions } from "./settings.js";
 import { createVocabularyStore } from "./vocabulary_store.js";
 
 const $ = (id) => document.getElementById(id);
@@ -20,6 +21,7 @@ let current = null;
 let isSaving = false;
 let editingId = null;
 let isAddingDetails = false;
+let settings = getProviderOptions(DEFAULT_SETTINGS);
 
 $("show-answer").addEventListener("click", showAnswer);
 $("search").addEventListener("input", renderWords);
@@ -64,7 +66,8 @@ refresh();
 
 async function refresh() {
   try {
-    words = await vocabulary.listByDue();
+    settings = getProviderOptions(await chrome.storage.sync.get(DEFAULT_SETTINGS));
+    words = await vocabulary.listByDue({ lang: settings.targetLang });
     $("review-error").textContent = "";
   } catch (error) {
     $("review-error").textContent = `Could not read saved words: ${error.message}`;
@@ -88,7 +91,8 @@ async function refresh() {
 }
 
 function renderDetailsTools() {
-  const missing = getMissingDetails(words).length;
+  // The built-in translator only translates.
+  const missing = settings.provider === "local" ? 0 : getMissingDetails(words).length;
   $("details-tools").hidden = !missing && !$("details-status").textContent;
   $("add-details").hidden = !missing && !isAddingDetails;
   $("add-details").textContent = isAddingDetails
@@ -148,7 +152,7 @@ function renderCard() {
   if (!current) {
     $("review-empty").textContent = words.length
       ? `All done. Next word in ${formatInterval(words[0].dueAt - Date.now())}.`
-      : "No saved words yet. Select a word on any page, click RO, then Save.";
+      : "No saved words yet. Select a word on any page, click the button next to it, then Save.";
     return;
   }
 
@@ -157,6 +161,9 @@ function renderCard() {
   $("card-sentence").hidden = !context;
   $("card-sentence").replaceChildren(...highlight(context?.sentence || "", context?.text || current.word));
   $("card-translation").textContent = current.translation;
+  $("card-answer").lang = current.lang;
+  $("card-sentence-translation").hidden = !context?.sentenceTranslation;
+  $("card-sentence-translation").textContent = context?.sentenceTranslation || "";
 
   const others = getOtherTranslations(current);
   $("card-others").hidden = !others.length;
@@ -249,7 +256,7 @@ function createWordRow(word) {
   title.append(
     createElement("strong", { lang: "en" }, word.word),
     " – ",
-    createElement("span", { lang: "ro" }, word.translation)
+    createElement("span", { lang: word.lang, dir: "auto" }, word.translation)
   );
   text.append(title);
   const context = word.contexts.findLast((item) => item.sentence);
@@ -306,10 +313,11 @@ function createEditRow(word) {
   wordInput.setAttribute("aria-label", "English word");
   const translationInput = createElement("input", {
     value: word.translation,
-    lang: "ro",
+    lang: word.lang,
+    dir: "auto",
     required: true
   });
-  translationInput.setAttribute("aria-label", "Romanian translation");
+  translationInput.setAttribute("aria-label", "Translation");
   const error = createElement("p", { className: "error" });
   error.setAttribute("role", "alert");
 

@@ -298,6 +298,32 @@ test("deleting a word deletes its reviews", async () => {
   assert.deepEqual((await store.exportData()).words[0].reviews, []);
 });
 
+test("the same word can be saved in two languages", async () => {
+  const store = createStore();
+  await store.save(former);
+  const german = await store.save({ ...former, lang: "de", translation: "ehemalig" });
+  assert.equal(german.status, "added");
+  assert.equal((await store.save({ ...former, lang: "de", translation: "ehemalig" })).status, "unchanged");
+
+  assert.equal((await store.find({ word: "former", lang: "de" })).word.translation, "ehemalig");
+  assert.equal((await store.find({ word: "former" })).word.translation, "fost");
+  assert.equal(await store.find({ word: "former", lang: "fr" }), null);
+  assert.deepEqual((await store.listByDue({ lang: "de" })).map((word) => word.lang), ["de"]);
+  assert.equal((await store.getDueSummary({ lang: "de" })).due, 1);
+  assert.equal((await store.getDueSummary({ lang: "fr" })).due, 0);
+
+  const target = createStore();
+  const data = JSON.parse(JSON.stringify(await store.exportData()));
+  assert.equal((await target.importData(data)).added, 2);
+  assert.equal((await target.listByDue({ lang: "de" })).length, 1);
+});
+
+test("a sentence is saved with its translation", async () => {
+  const store = createStore();
+  const { word } = await store.save({ ...former, sentenceTranslation: "Primul, nu al doilea." });
+  assert.equal(word.contexts[0].sentenceTranslation, "Primul, nu al doilea.");
+});
+
 test("export and import keep the most recent progress", async () => {
   const source = createStore();
   const { word } = await source.save(former);

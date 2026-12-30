@@ -1,14 +1,16 @@
+import { getLanguageName } from "./engine/languages.js";
 import { createCacheKey } from "./translation_cache.js";
 
 export const HOST_NAME = "com.alex.english_romanian_selection_translator";
 export const CONTEXT_MENU_ID = "translate-selection-ro";
-export const CONTEXT_MENU_TITLE = "RO: Translate selection to Romanian";
 export const DEFAULT_NATIVE_TIMEOUT_MS = 120_000;
+// Longer than any article paragraph; the engine takes a few seconds for it.
+export const MAX_LOCAL_TEXT_LENGTH = 10_000;
 
-export function createContextMenuProperties() {
+export function createContextMenuProperties(targetLang = "ro") {
   return {
     id: CONTEXT_MENU_ID,
-    title: CONTEXT_MENU_TITLE,
+    title: `Translate selection to ${getLanguageName(targetLang)}`,
     contexts: ["selection"]
   };
 }
@@ -18,6 +20,7 @@ export function createNativeRequest({
   provider = "codex",
   model = "",
   effort = "",
+  targetLang = "ro",
   idFactory = defaultIdFactory
 }) {
   const selectedText = typeof text === "string" ? text.trim() : "";
@@ -31,7 +34,7 @@ export function createNativeRequest({
     provider,
     text: selectedText,
     sourceLang: "en",
-    targetLang: "ro"
+    targetLang
   };
   if (model) {
     request.model = model;
@@ -46,6 +49,7 @@ export async function translateSelectionWithNativeHost(message, {
   provider = "codex",
   model = "",
   effort = "",
+  targetLang = "ro",
   cache = null,
   idFactory = defaultIdFactory,
   nativeTimeoutMs = DEFAULT_NATIVE_TIMEOUT_MS,
@@ -62,6 +66,7 @@ export async function translateSelectionWithNativeHost(message, {
       provider,
       model,
       effort,
+      targetLang,
       idFactory
     });
   } catch {
@@ -69,7 +74,7 @@ export async function translateSelectionWithNativeHost(message, {
   }
 
   const cacheKey = cache
-    ? createCacheKey({ provider, model, effort, text: request.text })
+    ? createCacheKey({ provider, model, effort, targetLang, text: request.text })
     : null;
   if (cache) {
     const cached = await safeCacheCall(() => cache.get(cacheKey));
@@ -92,6 +97,56 @@ export async function translateSelectionWithNativeHost(message, {
   }
 }
 
+// Uses the built-in translator. A word is translated in its sentence, when the
+// message has one. onProgress reports the first download of a language.
+export async function translateSelectionLocally(message, {
+  targetLang = "ro",
+  engine,
+  onPartial,
+  onProgress,
+  signal
+} = {}) {
+  if (!isTranslateSelectionMessage(message)) {
+    return uiError("INVALID_MESSAGE", "Select English text to translate.");
+  }
+  const text = message.text.trim();
+  if (text.length > MAX_LOCAL_TEXT_LENGTH) {
+    return uiError("TEXT_TOO_LARGE", mapNativeHostError("TEXT_TOO_LARGE"));
+  }
+  const result = await engine.translate({
+    text,
+    sentence: typeof message.sentence === "string" ? message.sentence : "",
+    start: Number.isInteger(message.start) ? message.start : 0,
+    language: targetLang
+  }, { onPartial, onProgress, signal });
+  if (!result.ok) {
+    return uiError(result.errorCode, mapEngineError(result.errorCode));
+  }
+  if (!result.translation) {
+    return uiError("EMPTY_PROVIDER_OUTPUT", mapNativeHostError("EMPTY_PROVIDER_OUTPUT"));
+  }
+  return {
+    ok: true,
+    translation: result.translation,
+    ...(result.sentence ? { sentence: result.sentence } : {})
+  };
+}
+
+function mapEngineError(errorCode) {
+  switch (errorCode) {
+    case "DOWNLOAD_FAILED":
+      return "Could not download the language. Check your internet connection and try again.";
+    case "DOWNLOAD_DAMAGED":
+      return "The language download was damaged. Please try again.";
+    case "UNSUPPORTED_LANGUAGE":
+      return "This language is not available. Choose another one in the options.";
+    case "CANCELLED":
+      return "Translation was cancelled.";
+    default:
+      return "The translator stopped. Please try again.";
+  }
+}
+
 // Streams the translation over a connectNative port. onPartial receives the
 // translation so far. Falls back to the one-shot request when the port fails
 // before any text arrived or the host could not read the streamed output.
@@ -99,6 +154,7 @@ export async function translateSelectionStreaming(message, {
   provider = "codex",
   model = "",
   effort = "",
+  targetLang = "ro",
   cache = null,
   idFactory = defaultIdFactory,
   nativeTimeoutMs = DEFAULT_NATIVE_TIMEOUT_MS,
@@ -112,6 +168,7 @@ export async function translateSelectionStreaming(message, {
     provider,
     model,
     effort,
+    targetLang,
     cache,
     idFactory,
     nativeTimeoutMs,
@@ -127,13 +184,13 @@ export async function translateSelectionStreaming(message, {
 
   let request;
   try {
-    request = createNativeRequest({ text: message.text, provider, model, effort, idFactory });
+    request = createNativeRequest({ text: message.text, provider, model, effort, targetLang, idFactory });
   } catch {
     return uiError("EMPTY_TEXT", "Select English text to translate.");
   }
 
   const cacheKey = cache
-    ? createCacheKey({ provider, model, effort, text: request.text })
+    ? createCacheKey({ provider, model, effort, targetLang, text: request.text })
     : null;
   if (cache) {
     const cached = await safeCacheCall(() => cache.get(cacheKey));
@@ -174,13 +231,14 @@ export async function explainWordWithNativeHost({ text, sentence = "" }, {
   provider = "codex",
   model = "",
   effort = "",
+  targetLang = "ro",
   idFactory = defaultIdFactory,
   nativeTimeoutMs = DEFAULT_NATIVE_TIMEOUT_MS,
   connectNative
 } = {}) {
   const outcome = await streamFromNativeHost({
     request: {
-      ...createNativeRequest({ text, provider, model, effort, idFactory }),
+      ...createNativeRequest({ text, provider, model, effort, targetLang, idFactory }),
       action: "explain",
       sentence
     },
@@ -265,6 +323,7 @@ export async function prepareSelectionTranslation(message, {
   provider = "codex",
   model = "",
   effort = "",
+  targetLang = "ro",
   cache = null,
   idFactory = defaultIdFactory,
   session
@@ -277,12 +336,12 @@ export async function prepareSelectionTranslation(message, {
     return false;
   }
   if (cache) {
-    const cached = await safeCacheCall(() => cache.get(createCacheKey({ provider, model, effort, text })));
+    const cached = await safeCacheCall(() => cache.get(createCacheKey({ provider, model, effort, targetLang, text })));
     if (cached) {
       return false;
     }
   }
-  const request = { id: idFactory(), action: "prepare", provider, sourceLang: "en", targetLang: "ro" };
+  const request = { id: idFactory(), action: "prepare", provider, sourceLang: "en", targetLang };
   if (model) {
     request.model = model;
   }
@@ -394,11 +453,13 @@ export async function translateContextMenuSelection(info, tab, {
   provider = "codex",
   model = "",
   effort = "",
+  targetLang = "ro",
   cache = null,
   idFactory = defaultIdFactory,
   connectNative,
   sendNativeMessage,
-  sendTabMessage
+  sendTabMessage,
+  engine
 } = {}) {
   if (!info || info.menuItemId !== CONTEXT_MENU_ID) {
     return { handled: false };
@@ -419,11 +480,25 @@ export async function translateContextMenuSelection(info, tab, {
     Promise.resolve(showInPage(message)).catch(() => {});
   };
 
-  if (canShow) {
-    showProgress({ type: "SHOW_TRANSLATION_LOADING" });
-  }
+  // The page answers with the sentence around the selection.
+  const shown = canShow
+    ? Promise.resolve(showInPage({ type: "SHOW_TRANSLATION_LOADING" })).catch(() => null)
+    : null;
+  const onPartial = canShow
+    ? (text) => showProgress({ type: "SHOW_TRANSLATION_PROGRESS", text })
+    : undefined;
 
-  const result = await translateSelectionStreaming(
+  const result = provider === "local" ? await translateSelectionLocally(
+    { type: "TRANSLATE_SELECTION", text: originalText, ...getContext(await shown) },
+    {
+      targetLang,
+      engine,
+      onPartial,
+      onProgress: canShow
+        ? (progress) => showProgress({ type: "SHOW_TRANSLATION_DOWNLOAD", ...getProgress(progress) })
+        : undefined
+    }
+  ) : await translateSelectionStreaming(
     {
       type: "TRANSLATE_SELECTION",
       text: originalText
@@ -432,13 +507,12 @@ export async function translateContextMenuSelection(info, tab, {
       provider,
       model,
       effort,
+      targetLang,
       cache,
       idFactory,
       connectNative,
       sendNativeMessage,
-      onPartial: canShow
-        ? (text) => showProgress({ type: "SHOW_TRANSLATION_PROGRESS", text })
-        : undefined
+      onPartial
     }
   );
 
@@ -450,6 +524,16 @@ export async function translateContextMenuSelection(info, tab, {
     handled: true,
     result
   };
+}
+
+function getContext(answer) {
+  return typeof answer?.sentence === "string"
+    ? { sentence: answer.sentence, start: answer.start }
+    : {};
+}
+
+export function getProgress({ loaded, total }) {
+  return { loaded, total };
 }
 
 export async function runBridgeDiagnostic({

@@ -60,6 +60,12 @@ export function validateNativeRequest(request) {
     throw new NativeRequestError("INVALID_EFFORT", "Unsupported effort level.", id);
   }
 
+  const sourceLang = request.sourceLang || "en";
+  const targetLang = request.targetLang || "ro";
+  if (!isLanguage(sourceLang) || !isLanguage(targetLang)) {
+    throw new NativeRequestError("INVALID_REQUEST", "Unsupported language.", id);
+  }
+
   if (request.stream !== undefined && typeof request.stream !== "boolean") {
     throw new NativeRequestError("INVALID_REQUEST", "Native request stream flag must be a boolean.", id);
   }
@@ -74,8 +80,8 @@ export function validateNativeRequest(request) {
     action: request.action,
     provider: request.provider,
     text,
-    sourceLang: request.sourceLang || "en",
-    targetLang: request.targetLang || "ro"
+    sourceLang,
+    targetLang
   };
   if (model) {
     validRequest.model = model;
@@ -90,6 +96,11 @@ export function validateNativeRequest(request) {
     validRequest.sentence = sentence.trim();
   }
   return validRequest;
+}
+
+// Language tags such as "ro" or "zh-Hans"; they become part of the prompt.
+function isLanguage(value) {
+  return typeof value === "string" && /^[a-z]{2,3}(-[A-Z][a-z]{3})?$/.test(value);
 }
 
 // One set of providers per host process, so a process started by `prepare`

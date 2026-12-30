@@ -15,7 +15,8 @@ async function loadUi() {
   const context = vm.createContext({
     globalThis: {},
     setTimeout,
-    clearTimeout
+    clearTimeout,
+    Intl
   });
   context.globalThis = context;
   vm.runInContext(logicSource, context);
@@ -409,6 +410,7 @@ test("save sends the word once the translation is finished", async () => {
     word: "gains",
     translation: "câștiguri",
     sentence: "",
+    sentenceTranslation: "",
     url: "https://example.com/a",
     title: ""
   });
@@ -416,6 +418,51 @@ test("save sends the word once the translation is finished", async () => {
   sent[0].callback({ ok: true, status: "added" });
   assert.equal(ui.elements.saveButton.textContent, "Saved");
   assert.equal(ui.elements.saveButton.disabled, true);
+});
+
+test("a word translated in its sentence shows and saves that sentence", async () => {
+  const { ui, window, chrome } = await createPlacedUi();
+  const saved = [];
+  chrome.runtime.sendMessage = (message) => {
+    if (message.type === "SAVE_WORD") {
+      saved.push(message);
+    }
+  };
+  ui.setTargetLanguage("de");
+  ui.updateSelectionUi();
+  assert.equal(ui.elements.button.textContent, "DE");
+  assert.equal(ui.elements.button.title, "Translate to German");
+
+  ui.handleRuntimeMessage({
+    type: "SHOW_TRANSLATION_RESULT",
+    originalText: "gains",
+    result: {
+      ok: true,
+      translation: "Gewinne",
+      sentence: { text: "Die Gewinne waren klein.", parts: [{ start: 4, end: 11 }] }
+    }
+  });
+  const [before, mark, after] = ui.elements.sentence.children;
+  assert.deepEqual([before, mark.tagName, mark.textContent, after],
+    ["Die ", "MARK", "Gewinne", " waren klein."]);
+  assert.equal(ui.elements.sentenceBox.hidden, false);
+  clickSave(ui);
+  assert.equal(saved[0].translation, "Gewinne");
+  assert.equal(saved[0].sentenceTranslation, "Die Gewinne waren klein.");
+
+  window.text = "other";
+  ui.showPopup("andere");
+  assert.equal(ui.elements.sentenceBox.hidden, true);
+});
+
+test("the first download of a language shows its progress", async () => {
+  const { ui } = await createPlacedUi();
+  ui.updateSelectionUi();
+  ui.handleRuntimeMessage({
+    type: "SHOW_TRANSLATION_DOWNLOAD", originalText: "gains", loaded: 3_400_000, total: 14_500_000
+  });
+  assert.match(ui.elements.result.textContent, /Romanian ready.* 3 of 15 MB/);
+  assert.equal(ui.elements.copyButton.disabled, true);
 });
 
 test("a failed save can be retried and a late reply is ignored", async () => {
@@ -778,9 +825,16 @@ class FakeElement {
     this.id = "";
   }
 
+  replaceChildren(...children) {
+    this.children = [];
+    this.append(...children);
+  }
+
   append(...children) {
     for (const child of children) {
-      child.parentNode = this;
+      if (typeof child !== "string") {
+        child.parentNode = this;
+      }
       this.children.push(child);
     }
   }
