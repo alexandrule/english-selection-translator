@@ -1,3 +1,4 @@
+import "./messages.js";
 import {
   CONTEXT_MENU_ID,
   createContextMenuProperties,
@@ -24,6 +25,8 @@ import { DEFAULT_SETTINGS, getProviderOptions } from "./settings.js";
 import { createTranslationCache } from "./translation_cache.js";
 import { createVocabularyStore } from "./vocabulary_store.js";
 
+const { setLanguage, t } = globalThis.SelectionTranslatorMessages;
+
 export const TRANSLATE_PORT_NAME = "translate-selection";
 
 const translationCache = createTranslationCache({
@@ -40,6 +43,8 @@ const engine = chrome.offscreen ? createEngineClient() : createBackgroundEngine(
 const LEARN_PAGE = "learn.html";
 const DUE_ALARM = "words-due";
 let badgeUpdate = Promise.resolve();
+// Resolves once the texts are in the language of the menus.
+let menuLanguage = readMenuLanguage();
 
 installContextMenu();
 
@@ -58,7 +63,8 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "sync" && changes.targetLang) {
+  if (area === "sync" && (changes.targetLang || changes.menuLang)) {
+    menuLanguage = readMenuLanguage();
     installContextMenu();
     updateBadge();
   }
@@ -90,7 +96,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "PDF_SHOWN") {
     // For this tab only; both go away when it shows another page.
     chrome.action.setBadgeText({ tabId: sender.tab.id, text: "PDF" });
-    chrome.action.setTitle({ tabId: sender.tab.id, title: "Open this PDF in the reader to translate it" });
+    menuLanguage.then(() => chrome.action.setTitle({
+      tabId: sender.tab.id,
+      title: t("Open this PDF in the reader to translate it")
+    }));
     return false;
   }
 
@@ -129,7 +138,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message?.type === "FIND_WORD") {
-    getTargetLang()
+    menuLanguage
+      .then(getTargetLang)
       .then((lang) => vocabulary.find({ ...message, lang }))
       .then((found) => sendResponse({
         ok: true,
@@ -283,7 +293,9 @@ async function installContextMenu() {
     return;
   }
 
+  await menuLanguage;
   const targetLang = await getTargetLang();
+  chrome.action.setTitle({ title: t("Learn saved words") });
   chrome.contextMenus.remove(CONTEXT_MENU_ID, () => {
     void chrome.runtime.lastError;
     chrome.contextMenus.create(createContextMenuProperties(targetLang), () => {
@@ -291,6 +303,11 @@ async function installContextMenu() {
       void chrome.runtime.lastError;
     });
   });
+}
+
+async function readMenuLanguage() {
+  const settings = await chrome.storage.sync.get(["menuLang", "targetLang"]).catch(() => ({}));
+  setLanguage({ ...settings, uiLanguage: chrome.i18n?.getUILanguage() });
 }
 
 async function chooseFirstSettings({ reason, previousVersion }) {

@@ -1,0 +1,10 @@
+<resources>
+    <!-- In the menu of other apps for selected text. -->
+    <string name="translate">Tradu offline</string>
+    <string name="close">Închide</string>
+    <string name="open_in_browser">Deschide în browser</string>
+    <string name="not_a_page">Acest fișier nu poate fi afișat aici.</string>
+    <string name="no_browser">Nu există niciun browser pe acest telefon.</string>
+    <string name="no_files_app">Nu există nicio aplicație pentru alegerea fișierelor.</string>
+    <string name="old_webview">Actualizează „Android System WebView” din Magazin Play. Versiunea aceasta este prea veche pentru traducător.</string>
+</resources>

@@ -1,6 +1,9 @@
 // Pure helpers for the learn page.
 
+import "./messages.js";
 import { isLearning } from "./scheduler.js";
+
+const { t } = globalThis.SelectionTranslatorMessages;
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -36,7 +39,7 @@ export function getMissingDetails(words) {
 export function formatGrammar(word, details) {
   const parts = [details.partOfSpeech];
   if (details.baseForm.toLowerCase() !== word.word.toLowerCase()) {
-    parts.push(`base form: ${details.baseForm}`);
+    parts.push(t("base form: {word}", { word: details.baseForm }));
   }
   return parts.filter(Boolean).join(" · ");
 }
@@ -75,25 +78,25 @@ function fold(value) {
 export function formatInterval(ms) {
   // Round first, so just under a day is "1 day" and not "24 h".
   if (Math.round(ms / MINUTE) < 60) {
-    return `${Math.max(1, Math.round(ms / MINUTE))} min`;
+    return t("{count} min", { count: Math.max(1, Math.round(ms / MINUTE)) });
   }
   if (Math.round(ms / HOUR) < 24) {
-    return `${Math.round(ms / HOUR)} h`;
+    return t("{count} h", { count: Math.round(ms / HOUR) });
   }
   const days = Math.round(ms / DAY);
   if (days < 60) {
-    return `${days} day${days === 1 ? "" : "s"}`;
+    return t("{count} day|{count} days", { count: days });
   }
   if (days < 365) {
-    return `${Math.round(days / 30)} months`;
+    return t("{count} month|{count} months", { count: Math.round(days / 30) });
   }
   const years = Math.round(days / 36.5) / 10;
-  return `${years} year${years === 1 ? "" : "s"}`;
+  return t("{count} year|{count} years", { count: years });
 }
 
 export function formatDue(word, now) {
   if (!word.card) {
-    return "New";
+    return t("New");
   }
-  return word.dueAt <= now ? "Due now" : `Due in ${formatInterval(word.dueAt - now)}`;
+  return word.dueAt <= now ? t("Due now") : t("Due in {time}", { time: formatInterval(word.dueAt - now) });
 }

@@ -10,7 +10,7 @@ Select English text on any web page and click the button next to it to read it i
 
 Tabs that were already open need a refresh before the button appears in them.
 
-For Firefox 140 or newer, run `npm run build`, open `about:debugging#/runtime/this-firefox`, click `Load Temporary Add-on` and choose `dist/firefox/manifest.json`. Firefox removes it when it closes, until the add-on is signed by Mozilla. The same command writes a zip per browser for the stores. Claude and Codex work in Chrome only.
+For Firefox 140 or newer, run `npm run build`, open `about:debugging#/runtime/this-firefox`, click `Load Temporary Add-on` and choose `dist/firefox/manifest.json`. Firefox removes it when it closes, until the add-on is signed by Mozilla. The same command writes a zip per browser; `selection-translator-chrome-store-….zip` is the one for the Chrome Web Store, without Claude and Codex, which need a program from this repository. They work in Chrome only.
 
 For Safari on iPhone, iPad and Mac, see [Safari](#safari).
 
@@ -152,6 +152,12 @@ Web pages are not trusted, and neither is the text you select on them.
 - In the Android app the button, popup and saved words are in a second, transparent WebView over the page. The page's own WebView has no way to call the app. After you touch the page, the app asks it what is selected and takes the answer as plain text only, so a page can offer a wrong text but cannot press the button, read a translation or save a word. The app's own pages can load nothing from the internet but the models.
 - Claude runs without tools. Codex runs with its command, image, app, plugin and web tools off, and without your `config.toml`, so your MCP servers stay out. Only `model`, `model_provider`, `openai_base_url` and `cli_auth_credentials_store` are taken from it; a custom `[model_providers]` table is not supported.
 - This needs a recent Codex (checked from 0.140 to 0.180). An older one is refused with `PROVIDER_OUTDATED` instead of running unprotected.
+
+## Languages of the Menus
+
+The menus are in English or Romanian. They follow the browser's language, then the language you translate into; the options page has a choice.
+
+The code holds the English texts. `extension/messages.js` holds the translations, found by the English text, and `extension/_locales/` the name and description that browsers and stores show. To add a language, add it in both places and to `Menus in` on the options page; the tests list every text that is missing. The Android app uses the same file, plus `android/app/src/main/res/values-*/strings.xml`.
 
 ## Test
 

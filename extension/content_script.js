@@ -40,15 +40,25 @@
     ui
   });
 
-  chrome.storage?.sync.get({ targetLang: "ro", translateSubtitles: true }, (settings) => {
+  let languages = { menuLang: "", targetLang: "", uiLanguage: chrome.i18n?.getUILanguage() };
+  function setLanguages(changes) {
+    languages = { ...languages, ...changes };
+    ui.setTargetLanguage(languages.targetLang);
+    ui.setMenuLanguage(languages);
+  }
+
+  chrome.storage?.sync.get({ menuLang: "", targetLang: "", translateSubtitles: true }, (settings) => {
     if (!chrome.runtime.lastError) {
-      ui.setTargetLanguage(settings.targetLang);
+      setLanguages({ menuLang: settings.menuLang, targetLang: settings.targetLang });
       videoCaptions?.setEnabled(settings.translateSubtitles);
     }
   });
   chrome.storage?.onChanged.addListener((changes, area) => {
-    if (area === "sync" && changes.targetLang) {
-      ui.setTargetLanguage(changes.targetLang.newValue);
+    if (area === "sync" && (changes.targetLang || changes.menuLang)) {
+      setLanguages({
+        ...(changes.targetLang && { targetLang: changes.targetLang.newValue }),
+        ...(changes.menuLang && { menuLang: changes.menuLang.newValue })
+      });
     }
     if (area === "sync" && changes.translateSubtitles) {
       videoCaptions?.setEnabled(changes.translateSubtitles.newValue !== false);

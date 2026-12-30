@@ -9,6 +9,7 @@ import {
   pickNext,
   splitSentence
 } from "./learn_logic.js";
+import { t } from "./page_text.js";
 import { RATINGS, previewReviews } from "./scheduler.js";
 import { DEFAULT_SETTINGS, getProviderOptions } from "./settings.js";
 import { createVocabularyStore } from "./vocabulary_store.js";
@@ -70,7 +71,7 @@ async function refresh() {
     words = await vocabulary.listByDue({ lang: settings.targetLang });
     $("review-error").textContent = "";
   } catch (error) {
-    $("review-error").textContent = `Could not read saved words: ${error.message}`;
+    $("review-error").textContent = t("Could not read saved words: {problem}", { problem: t(error.message) });
     return;
   }
   // Keep the card on screen unless it was changed or deleted.
@@ -96,8 +97,8 @@ function renderDetailsTools() {
   $("details-tools").hidden = !missing && !$("details-status").textContent;
   $("add-details").hidden = !missing && !isAddingDetails;
   $("add-details").textContent = isAddingDetails
-    ? "Stop"
-    : `Add details to ${missing} sentence${missing === 1 ? "" : "s"}`;
+    ? t("Stop")
+    : t("Add details to {count} sentence|Add details to {count} sentences", { count: missing });
 }
 
 // For words saved earlier, or whose details failed. One request at a time.
@@ -111,7 +112,10 @@ async function addMissingDetails() {
     if (!isAddingDetails) {
       break;
     }
-    $("details-status").textContent = `Adding ${added + unreadable + 1} of ${missing.length}...`;
+    $("details-status").textContent = t("Adding {index} of {total}...", {
+      index: added + unreadable + 1,
+      total: missing.length
+    });
     renderDetailsTools();
     const result = await chrome.runtime.sendMessage({ type: "EXPLAIN_WORD", id, context })
       .catch((error) => ({ ok: false, message: error.message }));
@@ -122,14 +126,14 @@ async function addMissingDetails() {
       // Only this word failed; the rest can still work.
       unreadable += 1;
     } else {
-      failure = result?.message || "Getting word details failed.";
+      failure = t(result?.message || "Getting word details failed.");
       break;
     }
   }
   isAddingDetails = false;
   $("add-details").disabled = false;
   $("details-status").textContent = [
-    `Added ${added} of ${missing.length}.`,
+    t("Added {added} of {total}.", { added, total: missing.length }),
     failure
   ].filter(Boolean).join(" ");
   renderDetailsTools();
@@ -138,7 +142,7 @@ async function addMissingDetails() {
 function renderCounts() {
   const now = Date.now();
   const due = words.filter((word) => word.dueAt <= now).length;
-  $("due-count").textContent = due ? `${due} due` : "";
+  $("due-count").textContent = due ? t("{count} due", { count: due }) : "";
   $("word-count").textContent = words.length ? String(words.length) : "";
 }
 
@@ -151,8 +155,8 @@ function renderCard() {
 
   if (!current) {
     $("review-empty").textContent = words.length
-      ? `All done. Next word in ${formatInterval(words[0].dueAt - Date.now())}.`
-      : "No saved words yet. Select a word on any page, click the button next to it, then Save.";
+      ? t("All done. Next word in {time}.", { time: formatInterval(words[0].dueAt - Date.now()) })
+      : t("No saved words yet. Select a word on any page, click the button next to it, then Save.");
     return;
   }
 
@@ -198,9 +202,9 @@ function isAnswerShown() {
 function showAnswer() {
   const now = Date.now();
   $("ratings").replaceChildren(...previewReviews(current.card, now).map((preview, index) => {
-    const button = createElement("button", { type: "button" }, preview.label);
+    const button = createElement("button", { type: "button" }, t(preview.label));
     button.append(createElement("small", {}, formatInterval(preview.dueAt - now)));
-    button.title = `Press ${index + 1}`;
+    button.title = t("Press {key}", { key: index + 1 });
     button.addEventListener("click", () => rate(preview.id));
     return button;
   }));
@@ -221,7 +225,7 @@ async function rate(ratingId) {
     notifyChanged();
   } catch (error) {
     if (error.code !== "WORD_NOT_FOUND") {
-      $("review-error").textContent = `Could not save the review: ${error.message}`;
+      $("review-error").textContent = t("Could not save the review: {problem}", { problem: t(error.message) });
       setRatingsDisabled(false);
       return;
     }
@@ -267,21 +271,21 @@ function createWordRow(word) {
   }
   text.append(createElement("p", { className: "hint" }, formatDue(word, Date.now())));
 
-  const editButton = createElement("button", { type: "button" }, "Edit");
-  editButton.setAttribute("aria-label", `Edit ${word.word}`);
+  const editButton = createElement("button", { type: "button" }, t("Edit"));
+  editButton.setAttribute("aria-label", t("Edit {word}", { word: word.word }));
   editButton.addEventListener("click", () => {
     editingId = word.id;
     renderWords();
     $("word-list").querySelector("form input").focus();
   });
 
-  const deleteButton = createElement("button", { type: "button" }, "Delete");
-  deleteButton.setAttribute("aria-label", `Delete ${word.word}`);
+  const deleteButton = createElement("button", { type: "button" }, t("Delete"));
+  deleteButton.setAttribute("aria-label", t("Delete {word}", { word: word.word }));
   deleteButton.addEventListener("click", async () => {
     if (!deleteButton.classList.contains("danger")) {
       deleteButton.classList.add("danger");
-      deleteButton.textContent = "Delete?";
-      deleteButton.setAttribute("aria-label", `Confirm deleting ${word.word}`);
+      deleteButton.textContent = t("Delete?");
+      deleteButton.setAttribute("aria-label", t("Confirm deleting {word}", { word: word.word }));
       return;
     }
     deleteButton.disabled = true;
@@ -290,14 +294,14 @@ function createWordRow(word) {
       notifyChanged();
       await refresh();
     } catch (error) {
-      $("review-error").textContent = `Could not delete: ${error.message}`;
+      $("review-error").textContent = t("Could not delete: {problem}", { problem: t(error.message) });
       renderWords();
     }
   });
   deleteButton.addEventListener("blur", () => {
     deleteButton.classList.remove("danger");
-    deleteButton.textContent = "Delete";
-    deleteButton.setAttribute("aria-label", `Delete ${word.word}`);
+    deleteButton.textContent = t("Delete");
+    deleteButton.setAttribute("aria-label", t("Delete {word}", { word: word.word }));
   });
 
   const actions = createElement("div", { className: "word-actions" });
@@ -310,19 +314,19 @@ function createEditRow(word) {
   const row = document.createElement("li");
   const form = document.createElement("form");
   const wordInput = createElement("input", { value: word.word, lang: "en", required: true });
-  wordInput.setAttribute("aria-label", "English word");
+  wordInput.setAttribute("aria-label", t("English word"));
   const translationInput = createElement("input", {
     value: word.translation,
     lang: word.lang,
     dir: "auto",
     required: true
   });
-  translationInput.setAttribute("aria-label", "Translation");
+  translationInput.setAttribute("aria-label", t("Translation"));
   const error = createElement("p", { className: "error" });
   error.setAttribute("role", "alert");
 
-  const saveButton = createElement("button", { type: "submit" }, "Save");
-  const cancelButton = createElement("button", { type: "button" }, "Cancel");
+  const saveButton = createElement("button", { type: "submit" }, t("Save"));
+  const cancelButton = createElement("button", { type: "button" }, t("Cancel"));
   const stopEditing = () => {
     editingId = null;
     renderWords();
@@ -344,7 +348,9 @@ function createEditRow(word) {
       editingId = null;
       await refresh();
     } catch (failure) {
-      error.textContent = failure.message;
+      error.textContent = failure.code === "DUPLICATE_WORD"
+        ? t("\"{word}\" is already saved.", { word: wordInput.value.trim() })
+        : t(failure.message);
       saveButton.disabled = false;
     }
   });

@@ -80,6 +80,10 @@ button:disabled {
   font-size: 13px;
 }
 
+#diagnostics-output:empty {
+  display: none;
+}
+
 #diagnostics-output {
   min-height: 120px;
   margin: 0;

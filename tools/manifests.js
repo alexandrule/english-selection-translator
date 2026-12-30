@@ -3,6 +3,12 @@ export function createManifest(source, browser) {
   if (browser === "chrome") {
     return source;
   }
+  if (browser === "chrome-store") {
+    // The store gives the extension its own key. People there have no native
+    // host, so Claude and Codex are left out, with the permission for them.
+    const { key, permissions, ...manifest } = source;
+    return { ...manifest, permissions: permissions.filter((permission) => permission !== "nativeMessaging") };
+  }
   const { key, minimum_chrome_version, background, permissions, ...manifest } = source;
   return {
     ...manifest,
@@ -32,8 +38,6 @@ const BROWSERS = {
   },
   safari: {
     // Older versions ignore 'wasm-unsafe-eval' and so refuse to run the engine.
-    browser_specific_settings: { safari: { strict_min_version: "26.0" } },
-    // The app made from this folder takes its icon from here too.
-    icons: Object.fromEntries([48, 96, 128, 256, 512, 1024].map((size) => [size, `icons/icon-${size}.png`]))
+    browser_specific_settings: { safari: { strict_min_version: "26.0" } }
   }
 };

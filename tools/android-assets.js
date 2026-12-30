@@ -25,6 +25,8 @@ const SHARED = [
   "learn.css",
   "learn.js",
   "learn_logic.js",
+  "messages.js",
+  "page_text.js",
   "pdf_source.js",
   "platform.js",
   "scheduler.js",
@@ -41,6 +43,7 @@ const SHARED = [
 // What runs inside the web pages of the reader, in this order.
 const PAGE_SCRIPTS = [
   "android/web/page_chrome.js",
+  "extension/messages.js",
   "extension/content_logic.js",
   "extension/content_ui.js",
   "android/web/page_ui.js",

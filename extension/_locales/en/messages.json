@@ -1,0 +1,11 @@
+{
+  "name": {
+    "message": "English Selection Translator"
+  },
+  "description": {
+    "message": "Select English text on any page to translate it into your language. Works offline, without an account."
+  },
+  "action": {
+    "message": "Learn saved words"
+  }
+}

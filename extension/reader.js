@@ -6,6 +6,7 @@ import { EventBus, LinkTarget, PDFLinkService, PDFViewer } from "./vendor/pdfjs/
 import {
   FILES_UNREACHABLE, FILE_ACCESS_NEEDED, SCANNED, UNSUPPORTED_ADDRESS, describeFailure, getFileName, parsePdfAddress
 } from "./pdf_source.js";
+import { t } from "./page_text.js";
 import { isSafariBuild } from "./platform.js";
 import { findTextAround, findWholeWord, joinLines } from "./pdf_text.js";
 
@@ -47,12 +48,12 @@ if (address) {
 async function openAddress(value) {
   const url = parsePdfAddress(value);
   if (!url) {
-    showStart(UNSUPPORTED_ADDRESS);
+    showStart(t(UNSUPPORTED_ADDRESS));
     return;
   }
   const isLocal = url.protocol === "file:";
   if (isLocal && !await chrome.extension.isAllowedFileSchemeAccess()) {
-    showStart(isSafariBuild() ? FILES_UNREACHABLE : FILE_ACCESS_NEEDED);
+    showStart(t(isSafariBuild() ? FILES_UNREACHABLE : FILE_ACCESS_NEEDED));
     return;
   }
   $("original").href = url.href;
@@ -84,7 +85,7 @@ async function openFile(file) {
 async function openPdf(source, { address, name, hash = "" }) {
   await loadingTask?.destroy();
   viewer.setDocument(null);
-  showLoading("Opening the PDF...");
+  showLoading(t("Opening the PDF..."));
   const task = getDocument({
     ...source,
     cMapUrl: `${VENDOR}cmaps/`,
@@ -95,7 +96,7 @@ async function openPdf(source, { address, name, hash = "" }) {
   task.onPassword = askPassword;
   task.onProgress = ({ loaded, total }) => {
     if (loaded < total) {
-      $("loading").textContent = `Opening the PDF: ${Math.round(100 * loaded / total)}%`;
+      $("loading").textContent = t("Opening the PDF: {percent}%", { percent: Math.round(100 * loaded / total) });
     }
   };
   const pdf = await task.promise.catch((error) => {
@@ -116,7 +117,7 @@ async function openPdf(source, { address, name, hash = "" }) {
   $("container").hidden = false;
   $("controls").hidden = false;
   $("open-other").hidden = false;
-  $("page-count").textContent = `of ${pdf.numPages}`;
+  $("page-count").textContent = t("of {count}", { count: pdf.numPages });
   eventBus.on("pagesinit", () => {
     viewer.currentScaleValue = "auto";
     const page = address && sessionStorage.getItem(address);
@@ -132,7 +133,7 @@ async function openPdf(source, { address, name, hash = "" }) {
   const { info } = await pdf.getMetadata().catch(() => ({}));
   setTitle(getTitle(info) || name);
   if (!await hasText(pdf)) {
-    showNotice(SCANNED);
+    showNotice(t(SCANNED));
   }
 }
 
@@ -179,7 +180,7 @@ async function getContentType(url) {
 }
 
 function showStart(message = "") {
-  setTitle("PDF Reader");
+  setTitle(t("PDF Reader"));
   $("loading").hidden = true;
   $("container").hidden = true;
   $("controls").hidden = true;
@@ -207,8 +208,8 @@ function showNotice(text) {
 function askPassword(answer, reason) {
   answerPassword = answer;
   showStart(reason === PasswordResponses.INCORRECT_PASSWORD
-    ? "That password did not work. Try again."
-    : "This PDF is protected with a password.");
+    ? t("That password did not work. Try again.")
+    : t("This PDF is protected with a password."));
   $("open-file").hidden = true;
   $("password-form").hidden = false;
   $("password").value = "";
@@ -217,7 +218,7 @@ function askPassword(answer, reason) {
 
 $("password-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  showLoading("Opening the PDF...");
+  showLoading(t("Opening the PDF..."));
   answerPassword($("password").value);
 });
 

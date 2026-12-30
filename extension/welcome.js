@@ -2,6 +2,7 @@ import { createEngineClient } from "./engine/engine_port.js";
 import { LANGUAGES, getLanguageLabel, getLanguageName, guessLanguage } from "./engine/languages.js";
 import { getDownloadSize } from "./engine/model_store.js";
 import { fillLanguageOptions } from "./language_options.js";
+import { getLanguage, t } from "./page_text.js";
 
 const $ = (id) => document.getElementById(id);
 const engine = createEngineClient();
@@ -28,7 +29,7 @@ $("setup").addEventListener("submit", async (event) => {
   }
   await chrome.storage.sync.set({ targetLang: language, provider: "local" });
   setBusy(true);
-  $("status").textContent = `Getting ${getLanguageName(language)} ready...`;
+  $("status").textContent = t("Getting {language} ready...", { language: getName(language) });
   const result = await engine.download(language, {
     onProgress({ loaded, total }) {
       $("progress").value = loaded / total;
@@ -37,12 +38,15 @@ $("setup").addEventListener("submit", async (event) => {
   setBusy(false);
   if (!result.ok) {
     $("status").textContent = hasAccess
-      ? "Could not download the language. Check your internet connection and try again."
-      : "The extension needs your permission to use websites, also to download the language. " +
-        "Press Start again and allow it, or allow it in the browser's settings for extensions.";
+      ? t("Could not download the language. Check your internet connection and try again.")
+      : t("The extension needs your permission to use websites, also to download the language. " +
+        "Press Start again and allow it, or allow it in the browser's settings for extensions.");
     return;
   }
-  $("status").textContent = `Ready. ${getLanguageLabel(language)} now works offline too.`;
+  $("status").textContent = t("Ready. {label} now works offline too.", {
+    label: getLanguageLabel(language, getLanguage()),
+    language: getName(language)
+  });
   $("size").textContent = "";
   $("button-label").textContent = language.split("-")[0].toUpperCase();
   $("try").hidden = false;
@@ -56,6 +60,10 @@ async function mayUseSites(action) {
   } catch {
     return false;
   }
+}
+
+function getName(language) {
+  return getLanguageName(language, getLanguage());
 }
 
 function setBusy(busy) {
@@ -74,6 +82,8 @@ async function showSize() {
   }
   const { downloaded } = await engine.status(language);
   $("size").textContent = downloaded
-    ? "Already on this device."
-    : `Free, no account. A one-time download of ${Math.round(getDownloadSize(language) / 1e6)} MB, then it works offline.`;
+    ? t("Already on this device.")
+    : t("Free, no account. A one-time download of {size} MB, then it works offline.", {
+      size: Math.round(getDownloadSize(language) / 1e6)
+    });
 }
