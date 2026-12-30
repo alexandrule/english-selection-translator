@@ -270,3 +270,17 @@ kbd {
     flex-direction: column;
   }
 }
+
+/* Fingers need larger targets, and iPhones zoom in on fields with small text. */
+@media (pointer: coarse) {
+  button,
+  select,
+  input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  nav a {
+    padding: 10px 0;
+  }
+}

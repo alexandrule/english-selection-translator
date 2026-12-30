@@ -5,6 +5,16 @@
   const ANCHOR_GAP = 8;
   const BUTTON_WIDTH = 68;
   const BUTTON_HEIGHT = 60;
+  // Touch screens: phones show the handles of a selection below it, and their
+  // own menu above it.
+  const HANDLES_HEIGHT = 32;
+  const MENU_HEIGHT = 64;
+  // Dragging a handle changes the selection many times.
+  const TOUCH_SETTLE_MS = 250;
+  // A long press selects after about half a second.
+  const LONG_PRESS_MS = 2000;
+  const PHONE_WIDTH = 600;
+  const SHEET_HEIGHT = 0.6;
 
   function createSelectionTranslatorUi({
     document,
@@ -57,6 +67,10 @@
     // The word of a video caption the popup is open for. The page selection
     // plays no part then.
     let captionWord = null;
+    // The last press on the page: with a finger or pen, and when.
+    let touched = false;
+    let pressedAt = -Infinity;
+    let selectionTimer = null;
     let scrollFrame = null;
     const offsets = new Map();
 
@@ -132,7 +146,8 @@
     }
 
     function scheduleSelectionCheck() {
-      window.setTimeout(updateSelectionUi, 0);
+      window.clearTimeout(selectionTimer);
+      selectionTimer = window.setTimeout(updateSelectionUi, touched ? TOUCH_SETTLE_MS : 0);
     }
 
     // Page scripts can select text and send events too. Only a person's input
@@ -140,7 +155,9 @@
     function handleSelectionEvent(event) {
       // Browsers mark selectionchange as trusted even when a script caused it.
       const byUser = event.type === "selectionchange"
-        ? window.navigator?.userActivation?.isActive
+        ? window.navigator?.userActivation?.isActive ||
+          // A long press does not count as an activation.
+          (touched && Date.now() - pressedAt < LONG_PRESS_MS)
         : event.isTrusted;
       rememberRoot(event);
       if (byUser || isButtonVisible() || isPopupOpen()) {
@@ -164,6 +181,21 @@
       if (event.type !== "selectionchange" && !eventTargetsUi(event)) {
         const root = event.composedPath?.()[0]?.getRootNode?.();
         selectionRoot = root?.host ? root : null;
+      }
+    }
+
+    function handlePointerDown(event) {
+      if (event.isTrusted) {
+        touched = event.pointerType !== "mouse";
+        pressedAt = Date.now();
+      }
+    }
+
+    // A tap next to the popup. Not every phone browser sends a mousedown for
+    // it, and none sends this when the finger scrolls or selects.
+    function handlePointerUp(event) {
+      if (event.isTrusted && event.pointerType !== "mouse" && !eventTargetsUi(event)) {
+        hidePopup();
       }
     }
 
@@ -246,12 +278,28 @@
       return rect;
     }
 
-    // The host covers the viewport without scrollbars.
-    function getViewport() {
+    // The part of the page on screen. Inside a frame a touch screen does not
+    // tell which part that is, so there it is the whole frame.
+    function getView() {
+      const visual = window.visualViewport;
+      if (visual && window.top === window && isTouchScreen()) {
+        return {
+          left: visual.offsetLeft,
+          top: visual.offsetTop,
+          width: visual.width,
+          height: visual.height,
+          scale: visual.scale,
+          isVisual: true
+        };
+      }
+      // The host covers the viewport without scrollbars.
       const rect = host?.getBoundingClientRect?.();
       return {
+        left: 0,
+        top: 0,
         width: rect?.width || window.innerWidth || Infinity,
-        height: rect?.height || window.innerHeight || Infinity
+        height: rect?.height || window.innerHeight || Infinity,
+        scale: 1
       };
     }
 
@@ -269,33 +317,49 @@
       if (!rect) {
         return;
       }
-      const viewport = getViewport();
-      const above = rect.top - ANCHOR_GAP - BUTTON_HEIGHT;
-      const top = above >= VIEWPORT_MARGIN ? above : rect.bottom + ANCHOR_GAP;
+      const view = getView();
+      const unit = setScale(elements.button, view);
+      const width = BUTTON_WIDTH * unit;
+      const height = BUTTON_HEIGHT * unit;
+      const above = rect.top - (ANCHOR_GAP + (touched ? MENU_HEIGHT : 0)) * unit - height;
+      const below = rect.bottom + (touched ? HANDLES_HEIGHT : ANCHOR_GAP) * unit;
+      const fitsBelow = below + height <= view.top + view.height - VIEWPORT_MARGIN * unit;
+      const fitsAbove = above >= view.top + VIEWPORT_MARGIN * unit;
+      const isBelow = touched ? fitsBelow || !fitsAbove : !fitsAbove;
       moveTo(
         elements.button,
         rect,
-        clamp(rect.right - BUTTON_WIDTH / 2, viewport.width - BUTTON_WIDTH),
-        clamp(top, viewport.height - BUTTON_HEIGHT)
+        clamp((touched ? (rect.left + rect.right) / 2 : rect.right) - width / 2, view.left, view.width - width, unit),
+        clamp(isBelow ? below : above, view.top, view.height - height, unit)
       );
     }
 
     function placePopup() {
       const rect = getRangeRect(anchorRange);
+      const view = getView();
+      const isPhone = isTouchScreen() && view.width * view.scale < PHONE_WIDTH;
+      elements.popup.classList?.toggle("selection-translator-phone", isPhone);
+      const unit = setScale(elements.popup, view);
+      if (isPhone && view.isVisual) {
+        placeSheet(rect, view);
+        return;
+      }
+      delete elements.popup.dataset.sheet;
+      elements.popup.style.width = "";
+      elements.popup.style.maxHeight = "";
       if (!rect && offsets.has(elements.popup)) {
         // The page removed the selected text: stay where we are.
         return;
       }
-      const viewport = getViewport();
       const size = elements.popup.getBoundingClientRect?.() || { width: 0, height: 0 };
       const anchor = rect || { left: 0, top: 0, bottom: 0 };
       const positions = {
-        below: anchor.bottom + ANCHOR_GAP,
-        above: anchor.top - ANCHOR_GAP - size.height
+        below: anchor.bottom + ANCHOR_GAP * unit,
+        above: anchor.top - ANCHOR_GAP * unit - size.height
       };
       const fits = {
-        below: positions.below + size.height <= viewport.height - VIEWPORT_MARGIN,
-        above: positions.above >= VIEWPORT_MARGIN
+        below: positions.below + size.height <= view.top + view.height - VIEWPORT_MARGIN * unit,
+        above: positions.above >= view.top + VIEWPORT_MARGIN * unit
       };
       // Keep the current side while it fits, so streamed text does not make
       // the popup jump back and forth.
@@ -305,19 +369,44 @@
         popupSide = sides.find((side) => fits[side]) || popupSide || "below";
       }
 
-      const anchorVisible = anchor.bottom >= 0 && anchor.top <= viewport.height;
+      const anchorVisible = anchor.bottom >= view.top && anchor.top <= view.top + view.height;
       const top = positions[popupSide];
       moveTo(
         elements.popup,
         anchor,
-        clamp(anchor.left, viewport.width - size.width),
+        clamp(anchor.left, view.left, view.width - size.width, unit),
         // Text scrolled out of view takes the popup with it.
-        anchorVisible ? clamp(top, viewport.height - size.height) : top
+        anchorVisible ? clamp(top, view.top, view.height - size.height, unit) : top
       );
     }
 
-    function clamp(value, max) {
-      return Math.max(VIEWPORT_MARGIN, Math.min(value, max - VIEWPORT_MARGIN));
+    // On a phone the popup is as wide as the screen and stays at its bottom, or
+    // at its top when the selected text is in the lower half.
+    function placeSheet(rect, { left, top, width, height, scale }) {
+      const { popup } = elements;
+      popupSide ??= rect && (rect.top + rect.bottom) / 2 > top + height / 2 ? "top" : "bottom";
+      popup.dataset.sheet = popupSide;
+      popup.style.width = `${width * scale}px`;
+      popup.style.maxHeight = `${height * scale * SHEET_HEIGHT}px`;
+      popup.style.left = `${left}px`;
+      popup.style.top = `${popupSide === "top" ? top : top + height - popup.getBoundingClientRect().height}px`;
+      offsets.delete(popup);
+    }
+
+    // Pages made for computers are shown shrunk on phones, and people zoom. The
+    // UI keeps its size. Returns the size of one of its pixels on the page.
+    function setScale(element, { scale }) {
+      element.style.transform = scale === 1 ? "" : `scale(${1 / scale})`;
+      return 1 / scale;
+    }
+
+    function isTouchScreen() {
+      return Boolean(window.matchMedia?.("(pointer: coarse)").matches);
+    }
+
+    function clamp(value, start, size, unit) {
+      const margin = VIEWPORT_MARGIN * unit;
+      return Math.max(start + margin, Math.min(value, start + size - margin));
     }
 
     function moveTo(element, anchor, left, top) {
@@ -900,6 +989,13 @@
       button.className = "selection-translator-button";
       button.addEventListener("mousedown", (event) => event.preventDefault());
       button.addEventListener("click", translateSelection);
+      // A tap would first clear the selection.
+      button.addEventListener("touchend", (event) => {
+        const { clientX, clientY } = event.changedTouches[0];
+        if (shadow.elementFromPoint(clientX, clientY) === button) {
+          translateSelection(event);
+        }
+      }, { passive: false });
       rootNode.append(button);
       elements.button = button;
       labelButton();
@@ -988,6 +1084,10 @@
       popup.addEventListener("pointerdown", (event) => {
         if (event.isTrusted && !event.target.closest?.("[data-action]")) {
           setTextLocked(false);
+        }
+        if (event.isTrusted && event.pointerType !== "mouse") {
+          // Any tap may clear the selection on the page.
+          selectingInPopup = true;
         }
       });
       popup.addEventListener("mousedown", (event) => {
@@ -1104,6 +1204,8 @@
       handleFullscreenChange: raiseHost,
       handleDocumentMouseDown,
       handleKeyUp,
+      handlePointerDown,
+      handlePointerUp,
       handleResize,
       handleRuntimeMessage,
       handleScroll,
@@ -1152,6 +1254,11 @@
         pointer-events: auto;
         box-shadow: 0 10px 24px rgba(15, 23, 42, 0.24);
         z-index: 2147483647;
+        transform-origin: 0 0;
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+        -webkit-user-select: none;
+        user-select: none;
       }
 
       .selection-translator-button:hover {
@@ -1173,6 +1280,7 @@
         pointer-events: auto;
         box-shadow: 0 18px 44px rgba(15, 23, 42, 0.24);
         z-index: 2147483647;
+        transform-origin: 0 0;
       }
 
       dialog {
@@ -1242,6 +1350,7 @@
       }
 
       .selection-translator-result {
+        -webkit-user-select: text;
         user-select: text;
         padding: 24px;
         color: #0f172a;
@@ -1285,6 +1394,7 @@
       }
 
       .selection-translator-sentence {
+        -webkit-user-select: text;
         user-select: text;
         padding: 0 24px 20px;
         color: #475569;
@@ -1344,6 +1454,65 @@
       .selection-translator-actions button:disabled {
         cursor: not-allowed;
         opacity: 0.55;
+      }
+
+      .selection-translator-popup[data-sheet] {
+        max-width: none;
+        border-width: 1px 0 0;
+        border-radius: 16px 16px 0 0;
+        box-shadow: 0 -8px 32px rgba(15, 23, 42, 0.28);
+        padding-bottom: env(safe-area-inset-bottom);
+      }
+
+      .selection-translator-popup[data-sheet="top"] {
+        border-width: 0 0 1px;
+        border-radius: 0 0 16px 16px;
+        box-shadow: 0 8px 32px rgba(15, 23, 42, 0.28);
+        padding-bottom: 0;
+        padding-top: env(safe-area-inset-top);
+      }
+
+      .selection-translator-phone .selection-translator-original {
+        padding: 12px 16px;
+        font-size: 16px;
+      }
+
+      .selection-translator-phone .selection-translator-saved {
+        padding: 8px 16px;
+        font-size: 15px;
+      }
+
+      .selection-translator-phone .selection-translator-result-box {
+        min-height: 60px;
+      }
+
+      .selection-translator-phone .selection-translator-result {
+        padding: 14px 16px;
+        font-size: 24px;
+      }
+
+      .selection-translator-phone .selection-translator-sentence {
+        padding: 0 16px 14px;
+        font-size: 16px;
+      }
+
+      .selection-translator-phone .selection-translator-diagnostic {
+        padding: 0 16px 12px;
+      }
+
+      .selection-translator-phone .selection-translator-actions {
+        gap: 8px;
+        padding: 10px 12px;
+      }
+
+      .selection-translator-phone .selection-translator-actions button {
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 48px;
+        padding: 8px 12px;
+        font-size: 17px;
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
       }
     `;
   }

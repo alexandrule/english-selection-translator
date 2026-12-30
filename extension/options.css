@@ -134,3 +134,18 @@ a {
   min-height: 0;
   margin: 0;
 }
+
+/* Fingers need larger targets, and iPhones zoom in on fields with small text. */
+@media (pointer: coarse) {
+  button,
+  select,
+  input:not([type="checkbox"]) {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  input[type="checkbox"] {
+    width: 22px;
+    height: 22px;
+  }
+}

@@ -59,11 +59,17 @@
     document.addEventListener("mouseup", ui.handleSelectionEvent);
     document.addEventListener("keyup", ui.handleKeyUp);
     document.addEventListener("selectionchange", ui.handleSelectionEvent);
+    // Capture, because pages often stop these events.
+    document.addEventListener("pointerdown", ui.handlePointerDown, true);
+    document.addEventListener("pointerup", ui.handlePointerUp, true);
     document.addEventListener("mousedown", ui.handleDocumentMouseDown);
     // Capture also sees scrolling inside nested containers.
     document.addEventListener("scroll", ui.handleScroll, { capture: true, passive: true });
     document.addEventListener("fullscreenchange", ui.handleFullscreenChange);
     window.addEventListener("resize", ui.handleResize);
+    // Zooming with two fingers, or the address bar moving away.
+    window.visualViewport?.addEventListener("resize", ui.handleResize);
+    window.visualViewport?.addEventListener("scroll", ui.handleResize);
   }
   listen();
   // A page that fills an empty frame with document.write() replaces the whole

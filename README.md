@@ -22,6 +22,10 @@ The built-in translator runs on your computer: [Bergamot](https://github.com/bro
 - In Chrome the engine runs in an offscreen document that closes after 2 minutes without use, which frees its memory (about 300 MB). In Firefox it runs in the background page.
 - Idioms are often translated word for word. Claude and Codex do better there.
 
+## Phones and Touch Screens
+
+Long-press a word and tap the button below it. On a phone the popup is a sheet at the bottom of the screen, or at the top when the word is in the lower half. The button and popup keep their size when the page is zoomed or shown shrunk.
+
 ## PDFs
 
 Chrome's PDF viewer does not let extensions read a selection, so PDFs open in the extension's own reader. There the button, popup and Save work as on a web page.

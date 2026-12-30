@@ -57,6 +57,6 @@ async function showSize() {
   }
   const { downloaded } = await engine.status(language);
   $("size").textContent = downloaded
-    ? "Already on this computer."
+    ? "Already on this device."
     : `Free, no account. A one-time download of ${Math.round(getDownloadSize(language) / 1e6)} MB, then it works offline.`;
 }

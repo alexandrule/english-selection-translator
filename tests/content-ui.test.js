@@ -795,6 +795,80 @@ test("invisible break marks are left out of selected text", async () => {
   assert.equal(logic.locateSentence("The gov\u00aderned ", "bank", " fell.").sentence, "The governed bank fell.");
 });
 
+test("a long press shows the button below the selection, a page script does not", async () => {
+  const { ui, window } = await createPhoneUi();
+  const select = () => ui.handleSelectionEvent({ type: "selectionchange", isTrusted: true });
+  select();
+  await wait(300);
+  assert.equal(ui.elements.button, undefined);
+
+  ui.handlePointerDown({ isTrusted: false, pointerType: "touch" });
+  select();
+  await wait(300);
+  assert.equal(ui.elements.button, undefined);
+
+  ui.handlePointerDown({ isTrusted: true, pointerType: "touch" });
+  select();
+  assert.equal(ui.elements.button, undefined);
+  await wait(300);
+  assert.equal(ui.elements.button.hidden, false);
+  assert.ok(parseFloat(ui.elements.button.style.top) > window.rect.bottom + 20);
+});
+
+test("on a phone the popup is a sheet away from the selection", async () => {
+  const { ui, window } = await createPhoneUi();
+  ui.updateSelectionUi();
+  ui.showPopup("câștiguri");
+  const { popup } = ui.elements;
+  assert.equal(popup.dataset.sheet, "bottom");
+  assert.deepEqual([popup.style.left, popup.style.top, popup.style.width], ["0px", "600px", "390px"]);
+
+  ui.hidePopup();
+  window.rect = fakeRect(100, 700, 60, 20);
+  ui.showPopup("câștiguri");
+  assert.equal(popup.dataset.sheet, "top");
+  assert.equal(popup.style.top, "0px");
+});
+
+test("the UI keeps its size on a zoomed page", async () => {
+  const { ui, window } = await createPhoneUi();
+  Object.assign(window.visualViewport, { offsetLeft: 50, offsetTop: 100, width: 195, height: 400, scale: 2 });
+  ui.updateSelectionUi();
+  ui.showPopup("câștiguri");
+  const { style } = ui.elements.popup;
+  assert.equal(style.transform, "scale(0.5)");
+  assert.deepEqual([style.left, style.width], ["50px", "390px"]);
+});
+
+test("a tap next to the popup closes it, a tap in it does not", async () => {
+  const { ui, document } = await createPhoneUi();
+  ui.updateSelectionUi();
+  ui.showPopup("câștiguri");
+  const tap = (target, isTrusted = true) => ui.handlePointerUp({
+    ...createFakeEvent("pointerup", target, { isTrusted }),
+    pointerType: "touch"
+  });
+  const [host] = document.documentElement.children;
+  tap(host);
+  tap(document.documentElement, false);
+  assert.equal(ui.elements.popup.hidden, false);
+  tap(document.documentElement);
+  assert.equal(ui.elements.popup.hidden, true);
+});
+
+function wait(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+async function createPhoneUi() {
+  const placed = await createPlacedUi();
+  const { window } = placed;
+  window.top = window;
+  window.matchMedia = () => ({ matches: true });
+  window.visualViewport = { offsetLeft: 0, offsetTop: 0, width: 390, height: 800, scale: 1 };
+  return placed;
+}
+
 function clickSave(ui) {
   ui.elements.saveButton.dispatchEvent(createFakeEvent("click", ui.elements.saveButton));
 }

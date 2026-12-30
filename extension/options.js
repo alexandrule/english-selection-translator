@@ -128,7 +128,7 @@ function countWords(count) {
 
 async function refreshVocabularySize() {
   try {
-    vocabularySize.textContent = `${countWords(await vocabulary.count())} saved on this computer.`;
+    vocabularySize.textContent = `${countWords(await vocabulary.count())} saved on this device.`;
   } catch (error) {
     vocabularySize.textContent = `Could not read saved words: ${error.message}`;
   }
@@ -174,7 +174,7 @@ async function refreshCacheSize() {
       5_000
     );
     if (result?.ok) {
-      cacheSize.textContent = `${result.size} saved translation${result.size === 1 ? "" : "s"}, reused instantly and kept on this computer.`;
+      cacheSize.textContent = `${result.size} saved translation${result.size === 1 ? "" : "s"}, reused instantly and kept on this device.`;
     }
   } catch {
     // Keep the static hint.
