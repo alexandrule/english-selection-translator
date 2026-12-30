@@ -126,7 +126,7 @@ test("each language counts in its own way", () => {
   assert.deepEqual([1, 2, 5, 22, 1.5].map((count) => days("pl", count)),
     ["1 dzień", "2 dni", "5 dni", "22 dni", "1,5 dnia"]);
   assert.deepEqual([1, 2].map((count) => days("ja", count)), ["1日", "2日"]);
-  assert.deepEqual([0, 1, 2].map((count) => days("pt", count)), ["0 dias", "1 dia", "2 dias"]);
+  assert.deepEqual([0, 1, 1.5, 2].map((count) => days("pt", count)), ["0 dias", "1 dia", "1,5 dia", "2 dias"]);
   // Not translated: the English forms, whatever the language of the menus.
   assert.equal(t("{count} odd|{count} odds", { count: 1 }), "1 odd");
 });

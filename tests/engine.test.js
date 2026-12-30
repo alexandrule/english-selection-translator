@@ -167,6 +167,12 @@ test("European Portuguese words become Brazilian, with the right article", () =>
   assert.equal(toBrazilian(same).text, same);
 });
 
+test("actions are written the Brazilian way", () => {
+  assert.equal(toBrazilian("Estamos a construir e ela estava a ver.").text, "Estamos construindo e ela estava vendo.");
+  const same = "Onde está a mulher? Está a par. Está a rir-se. Começou a chorar.";
+  assert.equal(toBrazilian(same).text, same);
+});
+
 test("the selected word stays marked when words around it change", () => {
   const marked = (text, word) => {
     const start = text.indexOf(word);
@@ -178,6 +184,14 @@ test("the selected word stays marked when words around it change", () => {
   assert.equal(marked("Toque no ecrã do telemóvel.", "telemóvel"), "celular");
   assert.equal(marked("O autocarro chegou tarde.", "tarde"), "tarde");
   assert.equal(marked("Está na casa de banho.", "casa de banho"), "banheiro");
+  // Phrases with more than the selected word.
+  assert.equal(marked("A casa de banho está suja.", "casa de banho"), "banheiro");
+  assert.equal(marked("A casa de banho está suja.", "suja"), "sujo");
+  assert.equal(marked("A casa de banho está suja.", "está"), "está");
+  assert.equal(marked("Perdeu a carta de condução.", "condução"), "motorista");
+  assert.equal(marked("O bebé está a chorar muito.", "a chorar"), "chorando");
+  assert.equal(marked("O bebé está a chorar muito.", "chorar"), "chorando");
+  assert.equal(marked("O bebé está a chorar muito.", "muito"), "muito");
 });
 
 test("no Brazilian word is replaced again", () => {

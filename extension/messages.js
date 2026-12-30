@@ -65,9 +65,9 @@
 
   function pickForm(text, count, locale) {
     const forms = text.split("|");
-    // "0 palavras": the Brazilian rules would count 0 as one.
-    const rules = new Intl.PluralRules(locale === "pt" ? "pt-PT" : locale);
-    return forms[(FORMS[locale] || DEFAULT_FORMS).indexOf(rules.select(count))] ?? forms.at(-1);
+    // The rules say "0 palavra", but people write "0 palavras".
+    const name = locale === "pt" && count === 0 ? "other" : new Intl.PluralRules(locale).select(count);
+    return forms[(FORMS[locale] || DEFAULT_FORMS).indexOf(name)] ?? forms.at(-1);
   }
 
   // Puts the texts of an extension page into the language of the menus.
