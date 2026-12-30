@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Selection Translator</string>
+    <string name="app_name" translatable="false">Selection Translator</string>
     <!-- In the menu of other apps for selected text. -->
     <string name="translate">Translate offline</string>
     <string name="close">Close</string>

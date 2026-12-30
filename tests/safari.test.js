@@ -25,7 +25,7 @@ test("Safari gets a background page and no permission it does not know", () => {
   assert.deepEqual(manifest.browser_specific_settings, { safari: { strict_min_version: "26.0" } });
   assert.deepEqual(manifest.content_scripts, source.content_scripts);
   for (const file of Object.values(manifest.icons)) {
-    assert.ok(existsSync(new URL(`../tools/safari/${file}`, import.meta.url)), file);
+    assert.ok(existsSync(new URL(`../extension/${file}`, import.meta.url)), file);
   }
 });
 

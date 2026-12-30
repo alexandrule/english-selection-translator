@@ -12,8 +12,8 @@ export function getLanguageName(language, locale = "en") {
 }
 
 // "română (Romanian)", so people find their language in either spelling.
-export function getLanguageLabel(language) {
-  const name = getLanguageName(language);
+export function getLanguageLabel(language, locale = "en") {
+  const name = getLanguageName(language, locale);
   const ownName = getLanguageName(language, language);
   return ownName === name ? name : `${ownName} (${name})`;
 }

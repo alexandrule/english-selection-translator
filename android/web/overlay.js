@@ -2,6 +2,7 @@
 // page in the reader (#reader), or over another app with the text selected
 // there (#sheet). The page below, see page_ui.js, cannot reach this one.
 import { HINTS, findTappedWord, getHint } from "./overlay_logic.js";
+import { t } from "../page_text.js";
 import { readProposal } from "./proposal.js";
 
 const { android, SelectionTranslatorContentUi } = globalThis;
@@ -61,11 +62,11 @@ const ui = SelectionTranslatorContentUi.createSelectionTranslatorUi({
 ui.handlePointerDown({ isTrusted: true, pointerType: "touch" });
 
 let { targetLang } = await chrome.storage.sync.get("targetLang");
-ui.setTargetLanguage(targetLang);
+setLanguage();
 chrome.storage.onChanged.addListener((changes) => {
   if (changes.targetLang) {
     targetLang = changes.targetLang.newValue;
-    ui.setTargetLanguage(targetLang);
+    setLanguage();
     document.getElementById("setup").hidden = true;
   }
 });
@@ -80,7 +81,7 @@ globalThis.overlay = {
     const changed = next.text !== proposal.text;
     proposal = next;
     pageUrl = url;
-    document.title = next.title || "Translation";
+    document.title = next.title || t("Translation");
     if (!targetLang) {
       if (next.text) {
         showSetup();
@@ -134,6 +135,11 @@ if (location.hash === "#sheet") {
   }
 }
 
+function setLanguage() {
+  ui.setTargetLanguage(targetLang);
+  ui.setMenuLanguage({ targetLang, uiLanguage: chrome.i18n.getUILanguage() });
+}
+
 function openWord(word) {
   // The page may still tell about a word whose popup was just closed.
   if (word.id <= lastWordId) {
@@ -161,7 +167,7 @@ function showSharedText(text) {
     show({ text, sentence: "", start: 0 });
     const hint = getHint(text, logic);
     ui.elements.original.classList.toggle("app-words", hint === HINTS.tap);
-    showHint(hint);
+    showHint(t(hint));
   };
   const showTapped = ({ clientX, clientY }) => {
     const { original } = ui.elements;
@@ -171,7 +177,7 @@ function showSharedText(text) {
       const end = word.index + word.word.length;
       show({ text: word.word, ...logic.locateSentence(text.slice(0, word.index), word.word, text.slice(end)) });
       original.classList.remove("app-words");
-      showHint(createElement("button", "Show the whole text", { type: "button", onclick: showWhole }));
+      showHint(createElement("button", t("Show the whole text"), { type: "button", onclick: showWhole }));
     }
   };
   showWhole();

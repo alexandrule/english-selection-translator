@@ -1,0 +1,11 @@
+{
+  "name": {
+    "message": "Selection Translator – traducere din engleză"
+  },
+  "description": {
+    "message": "Selectează un cuvânt sau o propoziție în engleză pe orice pagină și vezi traducerea în română. Merge fără internet și fără cont."
+  },
+  "action": {
+    "message": "Învață cuvintele salvate"
+  }
+}

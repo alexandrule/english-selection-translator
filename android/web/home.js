@@ -1,5 +1,6 @@
 // The app's first page. welcome.js does the language and its download.
 import { createEngineClient } from "../engine/engine_port.js";
+import { t } from "../page_text.js";
 import { createVocabularyStore } from "../vocabulary_store.js";
 
 const $ = (id) => document.getElementById(id);
@@ -16,7 +17,7 @@ $("open").addEventListener("submit", (event) => {
   const text = $("address").value.trim();
   $("open-error").textContent = !text || android.openAddress(text)
     ? ""
-    : "This is not the address of a web page.";
+    : t("This is not the address of a web page.");
 });
 
 $("export").addEventListener("click", async () => {
@@ -24,7 +25,7 @@ $("export").addEventListener("click", async () => {
     const data = await vocabulary.exportData();
     android.saveFile(`saved-words-${data.exportedAt.slice(0, 10)}.json`, JSON.stringify(data, null, 2));
   } catch (error) {
-    $("file-status").textContent = `Could not export: ${error.message}`;
+    $("file-status").textContent = t("Could not export: {problem}", { problem: t(error.message) });
   }
 });
 
@@ -35,17 +36,18 @@ Object.assign(globalThis, {
   appResumed: refresh,
 
   fileSaved(isSaved) {
-    $("file-status").textContent = isSaved ? "Exported." : "Could not write the file.";
+    $("file-status").textContent = isSaved ? t("Exported.") : t("Could not write the file.");
   },
 
   async fileOpened() {
     try {
-      const { added, updated, unchanged, skipped } = await vocabulary.importData(parseJson(android.takeFile()));
-      $("file-status").textContent =
-        `Imported: ${added} new, ${updated} updated, ${unchanged} already saved, ${skipped} skipped.`;
+      $("file-status").textContent = t(
+        "Imported: {added} new, {updated} updated, {unchanged} already saved, {skipped} skipped.",
+        await vocabulary.importData(parseJson(android.takeFile()))
+      );
       chrome.runtime.sendMessage({ type: "VOCABULARY_CHANGED" }).catch(() => {});
     } catch (error) {
-      $("file-status").textContent = `Could not import: ${error.message}`;
+      $("file-status").textContent = t("Could not import: {problem}", { problem: t(error.message) });
     }
     refresh();
   }
@@ -63,8 +65,8 @@ async function refresh() {
   const { due } = await vocabulary.getDueSummary({ lang: targetLang });
   const count = (await vocabulary.listByDue({ lang: targetLang })).length;
   $("word-count").textContent = count
-    ? `${count} saved, ${due} to practise now.`
-    : "None yet. Press Save next to a translation to keep the word.";
+    ? t("{count} saved, {due} to practise now.", { count, due })
+    : t("None yet. Press Save next to a translation to keep the word.");
 }
 
 function parseJson(text) {

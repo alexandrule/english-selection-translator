@@ -5,6 +5,8 @@ export const DEFAULT_SETTINGS = {
   // "local" is the built-in translator.
   provider: "local",
   targetLang: "ro",
+  // Of the texts in the extension itself: "en", "ro" or "" for automatic.
+  menuLang: "",
   claudeModel: "haiku",
   claudeEffort: "low",
   codexModel: "",

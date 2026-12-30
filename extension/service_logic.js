@@ -1,5 +1,8 @@
+import "./messages.js";
 import { getLanguageName } from "./engine/languages.js";
 import { createCacheKey } from "./translation_cache.js";
+
+const { getLanguage, t } = globalThis.SelectionTranslatorMessages;
 
 export const HOST_NAME = "com.alex.english_romanian_selection_translator";
 export const CONTEXT_MENU_ID = "translate-selection-ro";
@@ -10,7 +13,9 @@ export const MAX_LOCAL_TEXT_LENGTH = 10_000;
 export function createContextMenuProperties(targetLang = "ro") {
   return {
     id: CONTEXT_MENU_ID,
-    title: `Translate selection to ${getLanguageName(targetLang)}`,
+    title: t("Translate selection to {language}", {
+      language: getLanguageName(targetLang, getLanguage())
+    }),
     contexts: ["selection"]
   };
 }

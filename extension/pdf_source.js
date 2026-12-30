@@ -1,5 +1,9 @@
 // Addresses and messages of the PDF reader page.
 
+import "./messages.js";
+
+const { t } = globalThis.SelectionTranslatorMessages;
+
 const SIGN_IN = "Open the original and sign in there, then reload this page. " +
   "If that does not help, download the PDF and drop it here.";
 
@@ -39,26 +43,26 @@ export function getFileName(value) {
 export function describeFailure({ name, status } = {}, { isLocal = false, contentType = "" } = {}) {
   if (name === "InvalidPDFException") {
     if (isLocal) {
-      return "This file is not a PDF, or it is damaged. Choose another one.";
+      return t("This file is not a PDF, or it is damaged. Choose another one.");
     }
     return contentType.startsWith("text/html")
-      ? `The site sent a web page instead of the PDF. You may need to sign in. ${SIGN_IN}`
-      : "The file at this address is not a PDF, or it is damaged.";
+      ? `${t("The site sent a web page instead of the PDF. You may need to sign in.")} ${t(SIGN_IN)}`
+      : t("The file at this address is not a PDF, or it is damaged.");
   }
   if (isLocal) {
-    return "Could not read this file. Choose it again.";
+    return t("Could not read this file. Choose it again.");
   }
   if (status === 401 || status === 403) {
-    return `The site did not allow the download. You may need to sign in. ${SIGN_IN}`;
+    return `${t("The site did not allow the download. You may need to sign in.")} ${t(SIGN_IN)}`;
   }
   if (status === 404 || status === 410) {
-    return "There is no PDF at this address any more.";
+    return t("There is no PDF at this address any more.");
   }
   if (status >= 400) {
-    return `The site could not send the PDF (error ${status}). Try again later.`;
+    return t("The site could not send the PDF (error {status}). Try again later.", { status });
   }
-  return "Could not download the PDF. Check your internet connection and reload this page, " +
-    "or download the PDF and drop it here.";
+  return t("Could not download the PDF. Check your internet connection and reload this page, " +
+    "or download the PDF and drop it here.");
 }
 
 export const UNSUPPORTED_ADDRESS =

@@ -1,4 +1,5 @@
 (function attachSelectionTranslatorContentUi(root) {
+  const { getLanguage, setLanguage, t } = root.SelectionTranslatorMessages;
   const UI_TIMEOUT_MS = 125_000;
   const TRANSLATE_PORT_NAME = "translate-selection";
   const VIEWPORT_MARGIN = 8;
@@ -232,7 +233,7 @@
         closePort();
         startPendingRequest();
         contextRequestId = message.requestId ?? null;
-        showPopup("Translating...", false, { loading: true });
+        showPopup(t("Translating..."), false, { loading: true });
         sendResponse?.({ ok: true, text: selectedText, ...getContext() });
         return true;
       }
@@ -273,7 +274,7 @@
       if (message.result?.ok) {
         showResult(message.result);
       } else {
-        showPopup(message.result?.message || "Translation failed.", true);
+        showPopup(t(message.result?.message || "Translation failed."), true);
         showDiagnostic(message.result?.errorCode);
       }
       sendResponse?.({ ok: true });
@@ -501,7 +502,7 @@
     function startTranslation(prepared = null) {
       const requestId = startPendingRequest();
       contextRequestId = null;
-      showPopup("Translating...", false, { loading: true });
+      showPopup(t("Translating..."), false, { loading: true });
 
       if (typeof chrome.runtime.connect === "function") {
         streamTranslation(requestId, prepared);
@@ -516,7 +517,7 @@
 
         const error = chrome.runtime.lastError;
         if (error) {
-          showPopup("Native translator bridge is unavailable.", true);
+          showPopup(t("Native translator bridge is unavailable."), true);
           showDiagnostic("NATIVE_HOST_UNAVAILABLE");
           return;
         }
@@ -526,7 +527,7 @@
           return;
         }
 
-        showPopup(response?.message || "Translation failed.", true);
+        showPopup(t(response?.message || "Translation failed."), true);
         showDiagnostic(response?.errorCode);
       });
     }
@@ -537,7 +538,7 @@
       try {
         port ??= chrome.runtime.connect({ name: TRANSLATE_PORT_NAME });
       } catch {
-        showPopup("Native translator bridge is unavailable.", true);
+        showPopup(t("Native translator bridge is unavailable."), true);
         showDiagnostic("NATIVE_HOST_UNAVAILABLE");
         return;
       }
@@ -568,7 +569,7 @@
           showResult(response);
           return;
         }
-        showPopup(response?.message || "Translation failed.", true);
+        showPopup(t(response?.message || "Translation failed."), true);
         showDiagnostic(response?.errorCode);
       });
 
@@ -580,7 +581,7 @@
           return;
         }
         cancelPendingTimer();
-        showPopup("Native translator bridge is unavailable.", true);
+        showPopup(t("Native translator bridge is unavailable."), true);
         showDiagnostic("NATIVE_HOST_UNAVAILABLE");
       });
 
@@ -625,14 +626,18 @@
       restartTimeout();
       const megabytes = (bytes) => (bytes / 1e6).toFixed(0);
       showPopup(
-        `Getting ${getLanguageName()} ready, only this once: ${megabytes(loaded)} of ${megabytes(total)} MB`,
+        t("Getting {language} ready, only this once: {loaded} of {total} MB", {
+          language: getLanguageName(),
+          loaded: megabytes(loaded),
+          total: megabytes(total)
+        }),
         false,
         { loading: true }
       );
     }
 
     function getLanguageName() {
-      return new Intl.DisplayNames(["en"], { type: "language" }).of(targetLang);
+      return new Intl.DisplayNames([getLanguage()], { type: "language" }).of(targetLang);
     }
 
     function setTargetLanguage(language) {
@@ -640,10 +645,17 @@
       labelButton();
     }
 
+    // See pickLanguage in messages.js.
+    function setMenuLanguage(settings) {
+      setLanguage(settings);
+      labelButton();
+      labelPopup();
+    }
+
     function labelButton() {
       if (elements.button) {
         elements.button.textContent = targetLang.split("-")[0].toUpperCase();
-        elements.button.title = `Translate to ${getLanguageName()}`;
+        elements.button.title = t("Translate to {language}", { language: getLanguageName() });
       }
     }
 
@@ -672,7 +684,7 @@
       }
       elements.original.textContent = selectedText;
       elements.result.textContent = text;
-      elements.result.lang = loading || isError ? "en" : targetLang;
+      elements.result.lang = loading || isError ? getLanguage() : targetLang;
       sentenceTranslation = "";
       elements.sentenceBox.hidden = true;
       // Screen readers skip the locked text.
@@ -741,17 +753,17 @@
 
     function resetSaveButton(disabled) {
       saveSerial += 1;
-      elements.copyButton.textContent = "Copy";
+      elements.copyButton.textContent = t("Copy");
       elements.saveButton.hidden = !logic.canSaveWord?.(selectedText);
       // Another form of the word may still deserve its own card: "left" and "leave".
       elements.saveNewButton.hidden = !savedWord || savedWord.exact !== false;
-      setSaveButton("Save separately", disabled, elements.saveNewButton);
+      setSaveButton(t("Save separately"), disabled, elements.saveNewButton);
       if (!savedWord) {
-        setSaveButton("Save", disabled);
+        setSaveButton(t("Save"), disabled);
       } else if (getSentenceToSave() && !savedWord.hasSentence) {
-        setSaveButton("Add sentence", disabled);
+        setSaveButton(t("Add sentence"), disabled);
       } else {
-        setSaveButton("Already saved", true);
+        setSaveButton(t("Already saved"), true);
       }
     }
 
@@ -779,13 +791,13 @@
           }
           savedWord = response.saved;
           const label = savedWord.exact === false
-            ? `Already saved as ${savedWord.word}`
-            : "Already saved";
+            ? t("Already saved as {word}", { word: savedWord.word })
+            : t("Already saved");
           elements.savedNote.textContent =
             `${label} · ${savedWord.translation} · ${savedWord.due}`;
           elements.savedNote.hidden = false;
           // Leave the button alone once a save has started.
-          if (elements.saveButton.textContent === "Save") {
+          if (elements.saveButton.textContent === t("Save")) {
             resetSaveButton(elements.result.dataset.state !== "ok");
           }
           placePopup();
@@ -811,15 +823,15 @@
           return;
         }
         if (response?.ok) {
-          const labels = { added: "Saved", updated: "Sentence added" };
-          setSaveButton(labels[response.status] || "Already saved", true, button);
+          const labels = { added: t("Saved"), updated: t("Sentence added") };
+          setSaveButton(labels[response.status] || t("Already saved"), true, button);
         } else {
-          setSaveButton("Retry save", false, button);
+          setSaveButton(t("Retry save"), false, button);
           otherButton.disabled = otherWasDisabled;
         }
       };
 
-      setSaveButton("Saving...", true, button);
+      setSaveButton(t("Saving..."), true, button);
       otherButton.disabled = true;
       try {
         chrome.runtime.sendMessage({
@@ -881,7 +893,7 @@
         copied = copyWithEvent(text);
       }
       if (serial === saveSerial) {
-        elements.copyButton.textContent = copied ? "Copied" : "Could not copy";
+        elements.copyButton.textContent = copied ? t("Copied") : t("Could not copy");
       }
     }
 
@@ -1064,35 +1076,26 @@
       const saveButton = document.createElement("button");
       saveButton.type = "button";
       saveButton.dataset.action = "save";
-      saveButton.title = "Save word for learning";
-      saveButton.textContent = "Save";
 
       const saveNewButton = document.createElement("button");
       saveNewButton.type = "button";
       saveNewButton.dataset.action = "save-new";
-      saveNewButton.title = "Save as its own word";
-      saveNewButton.textContent = "Save separately";
       saveNewButton.hidden = true;
 
       const copyButton = document.createElement("button");
       copyButton.type = "button";
       copyButton.dataset.action = "copy";
-      copyButton.title = "Copy translation";
-      copyButton.textContent = "Copy";
 
       const closeButton = document.createElement("button");
       closeButton.type = "button";
       closeButton.dataset.action = "close";
-      closeButton.title = "Close";
-      closeButton.textContent = "Close";
 
+      let readerButton = null;
       if (document.contentType === "application/pdf") {
         // Chrome's viewer lets only the right-click menu see selected text.
-        const readerButton = document.createElement("button");
+        readerButton = document.createElement("button");
         readerButton.type = "button";
         readerButton.dataset.action = "open-reader";
-        readerButton.title = "Open this PDF where a click on the button next to the text is enough";
-        readerButton.textContent = "Open in reader";
         actions.append(readerButton);
       }
       actions.append(saveNewButton, saveButton, copyButton, closeButton);
@@ -1135,6 +1138,24 @@
       elements.saveNewButton = saveNewButton;
       elements.copyButton = copyButton;
       elements.closeButton = closeButton;
+      elements.readerButton = readerButton;
+      labelPopup();
+    }
+
+    // The labels that change with every translation are in resetSaveButton.
+    function labelPopup() {
+      if (!elements.popup) {
+        return;
+      }
+      elements.saveButton.title = t("Save word for learning");
+      elements.saveNewButton.title = t("Save as its own word");
+      elements.copyButton.title = t("Copy translation");
+      elements.closeButton.title = t("Close");
+      elements.closeButton.textContent = t("Close");
+      if (elements.readerButton) {
+        elements.readerButton.title = t("Open this PDF where a click on the button next to the text is enough");
+        elements.readerButton.textContent = t("Open in reader");
+      }
     }
 
     function showDiagnostic(errorCode) {
@@ -1142,7 +1163,7 @@
         return;
       }
 
-      elements.diagnostic.textContent = `Code: ${errorCode}`;
+      elements.diagnostic.textContent = t("Code: {code}", { code: errorCode });
       elements.diagnostic.hidden = false;
       placePopup();
     }
@@ -1175,7 +1196,7 @@
       pendingUiTimer = window.setTimeout(() => {
         if (requestId === requestSerial) {
           closePort();
-          showPopup("Translation timed out.", true);
+          showPopup(t("Translation timed out."), true);
         }
       }, translateTimeoutMs);
     }
@@ -1233,6 +1254,7 @@
       hideUi,
       isHost,
       scheduleSelectionCheck,
+      setMenuLanguage,
       setTargetLanguage,
       showPopup,
       showWord,

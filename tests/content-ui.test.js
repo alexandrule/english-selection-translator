@@ -4,6 +4,7 @@ import vm from "node:vm";
 import test from "node:test";
 
 async function loadUi() {
+  const messagesSource = await readFile(new URL("../extension/messages.js", import.meta.url), "utf8");
   const logicSource = await readFile(
     new URL("../extension/content_logic.js", import.meta.url),
     "utf8"
@@ -19,6 +20,7 @@ async function loadUi() {
     Intl
   });
   context.globalThis = context;
+  vm.runInContext(messagesSource, context);
   vm.runInContext(logicSource, context);
   vm.runInContext(uiSource, context);
   return context;

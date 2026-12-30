@@ -1,10 +1,12 @@
 import { fillLanguageOptions } from "./language_options.js";
+import { t } from "./page_text.js";
 import { hasNativeHost } from "./platform.js";
 import { DEFAULT_SETTINGS, EFFORT_OPTIONS, MODEL_SUGGESTIONS } from "./settings.js";
 import { createVocabularyStore } from "./vocabulary_store.js";
 
 const form = document.querySelector("#settings-form");
 const provider = document.querySelector("#provider");
+const menuLang = document.querySelector("#menu-lang");
 const targetLang = document.querySelector("#target-lang");
 const status = document.querySelector("#status");
 const diagnosticsButton = document.querySelector("#run-diagnostics");
@@ -30,6 +32,8 @@ if (!hasNativeHost()) {
   // Nothing to choose from.
   provider.hidden = true;
   document.querySelector("[for=provider]").hidden = true;
+  // Only their translations are kept.
+  document.querySelector(".cache").hidden = true;
 }
 fillEffortOptions(fields.claudeEffort, EFFORT_OPTIONS.claude);
 fillEffortOptions(fields.codexEffort, EFFORT_OPTIONS.codex);
@@ -42,6 +46,8 @@ for (const model of MODEL_SUGGESTIONS.claude) {
 chrome.storage.sync.get(DEFAULT_SETTINGS, (settings) => {
   provider.value = hasNativeHost() ? settings.provider : "local";
   fillLanguageOptions(targetLang, settings.targetLang);
+  menuLang.value = settings.menuLang;
+  menuLang.dataset.saved = menuLang.value;
   explainSavedWords.checked = settings.explainSavedWords;
   translateSubtitles.checked = settings.translateSubtitles;
   for (const [name, field] of Object.entries(fields)) {
@@ -55,7 +61,12 @@ provider.addEventListener("change", showProviderSettings);
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   chrome.storage.sync.set(readForm(), () => {
-    status.textContent = "Saved";
+    if (menuLang.value !== menuLang.dataset.saved) {
+      // Shows this page in the new language too.
+      window.location.reload();
+      return;
+    }
+    status.textContent = t("Saved");
     window.setTimeout(() => {
       status.textContent = "";
     }, 1500);
@@ -66,9 +77,9 @@ clearCacheButton.addEventListener("click", async () => {
   clearCacheButton.disabled = true;
   try {
     await sendRuntimeMessageWithTimeout({ type: "CLEAR_TRANSLATION_CACHE" }, 5_000);
-    cacheSize.textContent = "Cache cleared.";
+    cacheSize.textContent = t("Cache cleared.");
   } catch (error) {
-    cacheSize.textContent = `Could not clear cache: ${error.message}`;
+    cacheSize.textContent = t("Could not clear cache: {problem}", { problem: t(error.message) });
   } finally {
     clearCacheButton.disabled = false;
   }
@@ -87,9 +98,11 @@ exportButton.addEventListener("click", async () => {
     link.download = `saved-words-${data.exportedAt.slice(0, 10)}.json`;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    vocabularyStatus.textContent = `Exported ${countWords(data.words.length)}.`;
+    vocabularyStatus.textContent = t("Exported {count} word.|Exported {count} words.", {
+      count: data.words.length
+    });
   } catch (error) {
-    vocabularyStatus.textContent = `Could not export: ${error.message}`;
+    vocabularyStatus.textContent = t("Could not export: {problem}", { problem: t(error.message) });
   }
 });
 
@@ -102,15 +115,15 @@ importFile.addEventListener("change", async () => {
   }
   importButton.disabled = true;
   try {
-    const { added, updated, unchanged, skipped } = await vocabulary.importData(
-      parseJson(await file.text())
+    const counts = await vocabulary.importData(parseJson(await file.text()));
+    vocabularyStatus.textContent = t(
+      "Imported: {added} new, {updated} updated, {unchanged} already saved, {skipped} skipped.",
+      counts
     );
-    vocabularyStatus.textContent =
-      `Imported: ${added} new, ${updated} updated, ${unchanged} already saved, ${skipped} skipped.`;
     await refreshVocabularySize();
     chrome.runtime.sendMessage({ type: "VOCABULARY_CHANGED" }).catch(() => {});
   } catch (error) {
-    vocabularyStatus.textContent = `Could not import: ${error.message}`;
+    vocabularyStatus.textContent = t("Could not import: {problem}", { problem: t(error.message) });
   } finally {
     importFile.value = "";
     importButton.disabled = false;
@@ -128,15 +141,14 @@ function parseJson(text) {
   }
 }
 
-function countWords(count) {
-  return `${count} word${count === 1 ? "" : "s"}`;
-}
-
 async function refreshVocabularySize() {
   try {
-    vocabularySize.textContent = `${countWords(await vocabulary.count())} saved on this device.`;
+    vocabularySize.textContent = t(
+      "{count} word saved on this device.|{count} words saved on this device.",
+      { count: await vocabulary.count() }
+    );
   } catch (error) {
-    vocabularySize.textContent = `Could not read saved words: ${error.message}`;
+    vocabularySize.textContent = t("Could not read saved words: {problem}", { problem: t(error.message) });
   }
 }
 
@@ -144,6 +156,7 @@ function readForm() {
   const settings = {
     provider: provider.value,
     targetLang: targetLang.value,
+    menuLang: menuLang.value,
     explainSavedWords: explainSavedWords.checked,
     translateSubtitles: translateSubtitles.checked
   };
@@ -163,7 +176,7 @@ function showProviderSettings() {
 function fillEffortOptions(select, efforts) {
   const defaultOption = document.createElement("option");
   defaultOption.value = "";
-  defaultOption.textContent = "CLI default";
+  defaultOption.textContent = t("CLI default");
   select.append(defaultOption);
   for (const effort of efforts) {
     const option = document.createElement("option");
@@ -180,7 +193,11 @@ async function refreshCacheSize() {
       5_000
     );
     if (result?.ok) {
-      cacheSize.textContent = `${result.size} saved translation${result.size === 1 ? "" : "s"}, reused instantly and kept on this device.`;
+      cacheSize.textContent = t(
+        "{count} saved translation, reused instantly and kept on this device.|" +
+        "{count} saved translations, reused instantly and kept on this device.",
+        { count: result.size }
+      );
     }
   } catch {
     // Keep the static hint.

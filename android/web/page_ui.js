@@ -121,6 +121,7 @@
       handleSelectionEvent: ignore,
       hideUi: () => window.selectionTranslatorReader.closeWord(),
       isHost: ui.isHost,
+      setMenuLanguage: ignore,
       setTargetLanguage: ignore,
       showWord(next) {
         word = next;
