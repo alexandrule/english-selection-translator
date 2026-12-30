@@ -24,7 +24,8 @@
   const POINTED = "data-selection-translator-word";
   // Everything a player could take as a click.
   const PRESS_EVENTS = [
-    "pointerdown", "touchstart", "mousedown", "pointerup", "touchend", "mouseup", "click", "dblclick"
+    "pointerdown", "touchstart", "mousedown", "pointerup", "pointercancel", "touchend", "mouseup",
+    "click", "dblclick"
   ];
   const DISMISS = "dismiss";
   // Captions change while people aim: the old word stays clickable this long.
@@ -35,7 +36,7 @@
   // Automatic captions often have no punctuation to find a sentence by.
   const LOOSE_WORDS = 10;
   const MAX_REACH = 250;
-  const NATIVE_CONTROLS_HEIGHT = 80;
+  const NATIVE_CONTROLS_HEIGHT = 72;
   const LINE_HEIGHT = 1.35;
 
   function isEnglish(language) {
@@ -287,7 +288,7 @@
       window.addEventListener("mousemove", handleMouseMove, { capture: true, passive: true, signal });
       document.addEventListener("mouseout", handleMouseOut, { passive: true, signal });
       for (const type of PRESS_EVENTS) {
-        const passive = type.startsWith("touch");
+        const passive = type === "touchstart";
         window.addEventListener(type, handlePress, { capture: true, passive, signal });
       }
       document.addEventListener("scroll", redraw, { capture: true, passive: true, signal });
@@ -355,7 +356,7 @@
     function getBarHeight(video, player, rect, x) {
       // A full-screen video always has the browser's controls.
       if (video.controls || video === document.fullscreenElement) {
-        return Math.min(NATIVE_CONTROLS_HEIGHT, rect.height / 4);
+        return Math.min(NATIVE_CONTROLS_HEIGHT, rect.height / 2);
       }
       let height = 0;
       for (const y of [rect.bottom - 10, rect.bottom - 30]) {
@@ -735,18 +736,29 @@
       if (!pressed || (event.type === "click" && event.detail === 0)) {
         return;
       }
-      event.stopImmediatePropagation();
-      // Keeps the focus in the player. Touches and pointers would lose their click.
-      if (/^mouse|click$/.test(event.type)) {
-        event.preventDefault();
-      }
-      if (event.type !== "click") {
+      if (event.type === "pointercancel") {
+        // The finger scrolls the page.
+        pressed = null;
         return;
       }
-      if (pressed === DISMISS) {
+      event.stopImmediatePropagation();
+      // Keeps the focus in the player. After a touch it also keeps the click
+      // away, which browsers do not send for a video with their own controls.
+      if (/^mouse|click$|^touchend$/.test(event.type)) {
+        event.preventDefault();
+      }
+      if (event.type !== "click" && event.type !== "touchend") {
+        return;
+      }
+      const { clientX, clientY } = event.changedTouches?.[0] || event;
+      const target = pressed;
+      if (event.type === "touchend") {
+        pressed = null;
+      }
+      if (target === DISMISS) {
         ui.hideUi();
-      } else if (isInside(pressed.rect, event.clientX, event.clientY)) {
-        openWord(pressed);
+      } else if (isInside(target.rect, clientX, clientY)) {
+        openWord(target);
       }
     }
 
