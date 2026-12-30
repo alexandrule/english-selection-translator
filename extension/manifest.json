@@ -38,6 +38,7 @@
     "default_title": "Learn saved words"
   },
   "host_permissions": [
+    "<all_urls>",
     "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/*"
   ],
   "content_security_policy": {

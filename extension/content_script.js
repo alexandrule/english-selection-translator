@@ -51,4 +51,16 @@
   document.addEventListener("scroll", ui.handleScroll, { capture: true, passive: true });
   window.addEventListener("resize", ui.handleResize);
   chrome.runtime.onMessage.addListener(ui.handleRuntimeMessage);
+
+  // Chrome shows a PDF inside a page that runs this script, but gives it no
+  // access to the text. The worker offers the PDF reader instead.
+  const isPdf = document.contentType === "application/pdf";
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type === "IS_PDF") {
+      sendResponse(isPdf);
+    }
+  });
+  if (isPdf && window === window.top) {
+    chrome.runtime.sendMessage({ type: "PDF_SHOWN" });
+  }
 })();

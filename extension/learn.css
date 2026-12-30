@@ -28,6 +28,11 @@ header,
   gap: 16px;
 }
 
+nav {
+  display: flex;
+  gap: 16px;
+}
+
 h1,
 h2,
 p {

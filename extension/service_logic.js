@@ -465,31 +465,49 @@ export async function translateContextMenuSelection(info, tab, {
     return { handled: false };
   }
 
-  const originalText = typeof info.selectionText === "string"
+  let originalText = typeof info.selectionText === "string"
     ? info.selectionText.trim()
     : "";
   const canShow = tab?.id !== undefined && typeof sendTabMessage === "function";
   const requestId = idFactory();
   // Only the frame that holds the selection shows the popup.
+  let { frameId } = info;
   const showInPage = (message) => sendTabMessage(
     tab.id,
     { ...message, requestId, originalText },
-    info.frameId
+    frameId
   );
   const showProgress = (message) => {
     Promise.resolve(showInPage(message)).catch(() => {});
   };
 
   // The page answers with the sentence around the selection.
-  const shown = canShow
-    ? Promise.resolve(showInPage({ type: "SHOW_TRANSLATION_LOADING" })).catch(() => null)
-    : null;
+  let shown = null;
+  if (canShow) {
+    const loading = { type: "SHOW_TRANSLATION_LOADING" };
+    try {
+      shown = await showInPage(loading);
+    } catch {
+      // Chrome shows a PDF in a frame without this extension: use the page
+      // around it.
+      frameId = 0;
+      try {
+        shown = await showInPage(loading);
+      } catch {
+        return { handled: true, shown: false };
+      }
+    }
+    // The PDF reader knows the text better than Chrome does.
+    if (typeof shown?.text === "string" && shown.text) {
+      originalText = shown.text;
+    }
+  }
   const onPartial = canShow
     ? (text) => showProgress({ type: "SHOW_TRANSLATION_PROGRESS", text })
     : undefined;
 
   const result = provider === "local" ? await translateSelectionLocally(
-    { type: "TRANSLATE_SELECTION", text: originalText, ...getContext(await shown) },
+    { type: "TRANSLATE_SELECTION", text: originalText, ...getContext(shown) },
     {
       targetLang,
       engine,

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>PDF Reader</title>
+    <link rel="stylesheet" href="vendor/pdfjs/viewer.css">
+    <link rel="stylesheet" href="reader.css">
+  </head>
+  <body>
+    <header>
+      <h1 id="title">PDF Reader</h1>
+      <div id="controls" hidden>
+        <label>Page <input id="page" type="text" inputmode="numeric" autocomplete="off"></label>
+        <span id="page-count"></span>
+        <button id="zoom-out" type="button" title="Smaller" aria-label="Smaller">−</button>
+        <button id="zoom-fit" type="button" title="Fit to window">100%</button>
+        <button id="zoom-in" type="button" title="Larger" aria-label="Larger">+</button>
+      </div>
+      <nav>
+        <a id="original" target="_blank" rel="noreferrer noopener" hidden>Original PDF</a>
+        <button id="open-other" type="button" hidden>Open a file</button>
+        <a href="learn.html">Saved words</a>
+      </nav>
+    </header>
+
+    <p id="notice" role="status" hidden><span></span> <button type="button">OK</button></p>
+
+    <div id="viewer-area">
+      <div id="container" tabindex="0" hidden>
+        <div id="viewer" class="pdfViewer"></div>
+      </div>
+
+      <main id="start" hidden>
+        <p id="message" role="alert" hidden></p>
+        <form id="password-form" hidden>
+          <label for="password">Password</label>
+          <input id="password" type="password" autocomplete="off" required>
+          <button type="submit" class="primary">Open</button>
+        </form>
+        <div id="open-file">
+          <h2>Read a PDF</h2>
+          <p>Select a word or a passage in it to translate it, as on a web page.</p>
+          <button id="choose" type="button" class="primary">Choose a PDF</button>
+          <p class="hint">or drop one here. The file stays on your computer.</p>
+        </div>
+      </main>
+      <p id="loading" role="status" hidden></p>
+      <input id="file" type="file" accept="application/pdf,.pdf" aria-label="PDF file" hidden>
+    </div>
+    <script src="content_logic.js"></script>
+    <script src="content_ui.js"></script>
+    <script src="content_script.js"></script>
+    <script type="module" src="reader.js"></script>
+  </body>
+</html>
