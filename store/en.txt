@@ -1,0 +1,31 @@
+Select an English word and see at once what it means in your language. No account, no subscription, and you never leave the page.
+
+HOW IT WORKS
+1. Double-click a word or select some text.
+2. Press the small button that appears next to it.
+3. Read the translation right there.
+
+THE WORD IN ITS SENTENCE
+An English word often has several meanings. The extension translates it in the sentence where you found it, so "bank" beside a river does not become a place for money. You also see the translated sentence, with the word highlighted.
+
+WORKS OFFLINE
+Your language is downloaded once, 14 to 38 MB. After that the translation happens on your computer, and the text you select is not sent anywhere.
+
+LEARN THE WORDS YOU LOOK UP
+Press "Save" to keep a word together with its sentence. The extension shows it again when it is time to review: hard words more often, easy ones less. Save as many words as you like, and export them to a file.
+
+NOT ONLY WEB PAGES
+• PDFs: open them in the extension's reader and select text as on a web page.
+• Subtitles: click a word in the English subtitles, and the video waits while you read.
+• Longer texts: up to 10,000 characters at a time.
+
+57 LANGUAGES
+Translates from English into 57 languages, among them Romanian, Spanish, Portuguese, German, French, Polish and Japanese. Menus are in English and Romanian.
+
+GOOD TO KNOW
+• It translates from English only.
+• Idioms are sometimes translated word for word.
+• After installing, refresh the pages you already had open.
+
+PRIVACY
+No ads, no statistics and no account. Saved words stay in your browser. The extension's code is public.

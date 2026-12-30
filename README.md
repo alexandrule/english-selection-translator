@@ -10,7 +10,7 @@ Select English text on any web page and click the button next to it to read it i
 
 Tabs that were already open need a refresh before the button appears in them.
 
-For Firefox 140 or newer, run `npm run build`, open `about:debugging#/runtime/this-firefox`, click `Load Temporary Add-on` and choose `dist/firefox/manifest.json`. Firefox removes it when it closes, until the add-on is signed by Mozilla. The same command writes a zip per browser; `selection-translator-chrome-store-….zip` is the one for the Chrome Web Store, without Claude and Codex, which need a program from this repository. They work in Chrome only.
+For Firefox 140 or newer, run `npm run build`, open `about:debugging#/runtime/this-firefox`, click `Load Temporary Add-on` and choose `dist/firefox/manifest.json`. Firefox removes it when it closes, until the add-on is signed by Mozilla. The same command writes a zip per browser; `selection-translator-chrome-store-….zip` is the one for the Chrome Web Store, without Claude and Codex, which need a program from this repository. They work in Chrome only. The texts, pictures and answers for the store are in `store/`; the privacy policy is [PRIVACY.md](PRIVACY.md).
 
 For Safari on iPhone, iPad and Mac, see [Safari](#safari).
 

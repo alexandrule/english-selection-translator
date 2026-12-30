@@ -1,0 +1,31 @@
+Selectează un cuvânt în engleză și vezi imediat ce înseamnă în română. Fără cont, fără abonament și fără să pleci din pagină.
+
+CUM FUNCȚIONEAZĂ
+1. Dai dublu clic pe un cuvânt sau selectezi un text.
+2. Apeși pe butonul mic care apare lângă el.
+3. Citești traducerea chiar acolo.
+
+CUVÂNTUL ÎN PROPOZIȚIA LUI
+Un cuvânt englezesc are adesea mai multe sensuri. Extensia îl traduce în propoziția în care l-ai găsit: „bank” de lângă un râu devine „mal”, nu „bancă”. Vezi și propoziția tradusă, cu acel cuvânt evidențiat.
+
+MERGE ȘI FĂRĂ INTERNET
+Limba se descarcă o singură dată, 14 MB pentru română. După aceea traducerea se face pe calculatorul tău, iar textul selectat nu este trimis nicăieri.
+
+ÎNVEȚI CUVINTELE PE CARE LE CAUȚI
+Apasă pe „Salvează” ca să păstrezi un cuvânt împreună cu propoziția lui. Extensia ți-l arată din nou când e timpul să-l repeți: mai des pe cele grele, mai rar pe cele ușoare. Poți salva oricâte cuvinte și le poți exporta într-un fișier.
+
+NU DOAR PAGINI WEB
+• PDF-uri: le deschizi în cititorul extensiei și selectezi la fel ca pe o pagină web.
+• Subtitrări: dai clic pe un cuvânt din subtitrarea în engleză, iar videoclipul așteaptă până citești.
+• Texte mai lungi: până la 10.000 de caractere o dată.
+
+ALTE LIMBI
+Poți traduce din engleză în 57 de limbi, inclusiv maghiară, germană, franceză și ucraineană.
+
+BINE DE ȘTIUT
+• Traduce numai din engleză.
+• Expresiile sunt uneori traduse cuvânt cu cuvânt.
+• După instalare, reîncarcă paginile deja deschise.
+
+CONFIDENȚIALITATE
+Fără reclame, fără statistici și fără cont. Cuvintele salvate rămân în browserul tău. Codul extensiei este public.

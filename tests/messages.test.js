@@ -6,6 +6,7 @@ import "../extension/messages.js";
 import { formatDue, formatInterval } from "../extension/learn_logic.js";
 import { RATINGS } from "../extension/scheduler.js";
 import { createContextMenuProperties } from "../extension/service_logic.js";
+import { createManifest } from "../tools/manifests.js";
 
 const { CATALOGS, pickLanguage, setLanguage, t } = globalThis.SelectionTranslatorMessages;
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
@@ -120,4 +121,16 @@ test("a text without a translation stays as it is", () => {
 test("the browser's menu is in the language of the menus", () => {
   setLanguage({ menuLang: "ro" });
   assert.equal(createContextMenuProperties("ro").title, "Tradu textul selectat în română");
+});
+
+test("the store build has no key and no permission for the native host", async () => {
+  const source = JSON.parse(await read("extension/manifest.json"));
+  const manifest = createManifest(source, "chrome-store");
+  assert.equal("key" in manifest, false);
+  assert.deepEqual(manifest.permissions, source.permissions.filter((name) => name !== "nativeMessaging"));
+  // The store asks for a reason for each one.
+  const reasons = await read("store/privacy-tab.md");
+  for (const permission of manifest.permissions) {
+    assert.ok(reasons.includes(`**${permission}**`), permission);
+  }
 });
