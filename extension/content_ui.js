@@ -43,10 +43,29 @@
     let selectionRoot = null;
     const page = {
       getSelection() {
-        const inside = selectionRoot?.isConnected && selectionRoot.getSelection?.();
-        return inside && String(inside) ? inside : window.getSelection();
+        const root = selectionRoot?.isConnected ? selectionRoot : null;
+        const inside = root?.getSelection?.();
+        return inside && String(inside) ? inside : getComposedSelection(root) || window.getSelection();
       }
     };
+    // Safari has no getSelection() on shadow roots, but tells the range inside.
+    function getComposedSelection(root) {
+      const [part] = root && !root.getSelection
+        ? window.getSelection()?.getComposedRanges?.({ shadowRoots: [root] }) || []
+        : [];
+      if (!part || part.collapsed || !root.contains(part.startContainer)) {
+        return null;
+      }
+      const range = document.createRange();
+      range.setStart(part.startContainer, part.startOffset);
+      range.setEnd(part.endContainer, part.endOffset);
+      return {
+        rangeCount: 1,
+        anchorNode: range.startContainer,
+        getRangeAt: () => range,
+        toString: () => String(range)
+      };
+    }
     let popupSide = null;
     // Page selection when the popup opened.
     let popupPageText = "";
