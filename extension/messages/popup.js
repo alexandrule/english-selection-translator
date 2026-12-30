@@ -105,7 +105,7 @@
     // Button and popup
     "Translate to {language}": "Traduzir para o {language}",
     "Translating...": "Traduzindo...",
-    "Getting {language} ready, only this once: {loaded} of {total} MB": "Preparando o {language}, só desta vez: {loaded} de {total} MB",
+    "Getting {language} ready, only this once: {loaded} of {total} MB": "Preparando o {language} (só na primeira vez): {loaded} de {total} MB",
     "Save": "Salvar",
     "Save word for learning": "Salvar a palavra para aprender",
     "Save separately": "Salvar à parte",

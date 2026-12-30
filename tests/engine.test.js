@@ -161,7 +161,7 @@ test("text in capitals is translated in normal letters", async () => {
 
 test("European Portuguese words become Brazilian, with the right article", () => {
   assert.equal(toBrazilian("Ela deixou o telemóvel na casa de banho.").text, "Ela deixou o celular no banheiro.");
-  assert.equal(toBrazilian("A paragem de autocarro é nova. O ECRÃ").text, "O ponto de ônibus é nova. A TELA");
+  assert.equal(toBrazilian("A paragem de autocarro é nova. O ECRÃ").text, "A parada de ônibus é nova. A TELA");
   // Not inside another word, and Brazilian texts stay as they are.
   const same = "Os telemóveis-bomba e o ônibus. O registrofone.";
   assert.equal(toBrazilian(same).text, same);
