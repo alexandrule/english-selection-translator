@@ -9,7 +9,11 @@ const PIECE_LENGTH = 400;
 
 export function createEngine({
   store = createModelStore(),
-  createWorker = () => new Worker(new URL("translation_worker.js", import.meta.url))
+  createWorker = () => new Worker(new URL("translation_worker.js", import.meta.url)),
+  // Gives each language a fresh engine with all its memory from the start.
+  // Memory that grows is copied in Safari on phones: for a moment it is there
+  // twice, and after it the empty parts take space too.
+  reserveMemory = false
 } = {}) {
   let worker = null;
   let nextId = 0;
@@ -64,9 +68,12 @@ export function createEngine({
       return;
     }
     const files = await store.get(language, onProgress);
+    if (reserveMemory && loadedLanguage) {
+      fail();
+    }
     loadedLanguage = null;
     try {
-      await call("load", { files }, files);
+      await call("load", { files, reserveMemory }, files);
     } catch (error) {
       fail();
       throw error;

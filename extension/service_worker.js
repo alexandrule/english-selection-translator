@@ -13,10 +13,13 @@ import {
 } from "./service_logic.js";
 
 import { createEngine } from "./engine/engine.js";
+import { createDatabaseCaches } from "./engine/database_cache.js";
 import { createBackgroundEngine, createEngineClient } from "./engine/engine_port.js";
 import { guessLanguage } from "./engine/languages.js";
+import { createModelStore } from "./engine/model_store.js";
 import { formatDue } from "./learn_logic.js";
 import { getReaderPath, looksLikePdf } from "./pdf_source.js";
+import { isSafariBuild } from "./platform.js";
 import { DEFAULT_SETTINGS, getProviderOptions } from "./settings.js";
 import { createTranslationCache } from "./translation_cache.js";
 import { createVocabularyStore } from "./vocabulary_store.js";
@@ -32,7 +35,7 @@ const translationCache = createTranslationCache({
 });
 
 const vocabulary = createVocabularyStore();
-const engine = chrome.offscreen ? createEngineClient() : createBackgroundEngine(createEngine());
+const engine = chrome.offscreen ? createEngineClient() : createBackgroundEngine(createOwnEngine());
 
 const LEARN_PAGE = "learn.html";
 const DUE_ALARM = "words-due";
@@ -64,6 +67,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
 chrome.action.onClicked.addListener(async (tab) => {
   if (await showsPdf(tab)) {
     openReader(tab.url, tab);
+  } else if (isSafariBuild() && !await isLanguageReady()) {
+    // There the extension is allowed in the settings first, and the page that
+    // opened then may be long gone.
+    await chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") });
   } else {
     openLearnPage();
   }
@@ -255,13 +262,21 @@ chrome.runtime.onConnect.addListener((port) => {
   });
 });
 
-chrome.contextMenus.onClicked.addListener((info, tab) => {
+// Safari on phones and tablets has no such menu.
+chrome.contextMenus?.onClicked.addListener((info, tab) => {
   if (info.menuItemId !== CONTEXT_MENU_ID) {
     return;
   }
 
   translateContextSelection(info, tab);
 });
+
+function createOwnEngine() {
+  return createEngine(isSafariBuild() ? {
+    store: createModelStore({ caches: createDatabaseCaches() }),
+    reserveMemory: true
+  } : {});
+}
 
 async function installContextMenu() {
   if (!chrome.contextMenus) {
@@ -361,18 +376,28 @@ function updateBadge() {
   });
 }
 
+async function isLanguageReady() {
+  return (await engine.status(await getTargetLang())).downloaded;
+}
+
 async function openLearnPage() {
   const url = chrome.runtime.getURL(LEARN_PAGE);
-  const [open] = await chrome.runtime.getContexts?.({
-    contextTypes: ["TAB"],
-    documentUrls: [url]
-  }) || [];
+  const open = await findPage(url);
   if (open) {
     await chrome.tabs.update(open.tabId, { active: true });
-    await chrome.windows.update(open.windowId, { focused: true });
+    await chrome.windows?.update?.(open.windowId, { focused: true });
     return;
   }
   await chrome.tabs.create({ url });
+}
+
+async function findPage(url) {
+  if (chrome.runtime.getContexts) {
+    const [open] = await chrome.runtime.getContexts({ contextTypes: ["TAB"], documentUrls: [url] });
+    return open;
+  }
+  const tab = (await chrome.tabs.query({})).find((tab) => tab.url === url);
+  return tab && { tabId: tab.id, windowId: tab.windowId };
 }
 
 async function showsPdf(tab) {

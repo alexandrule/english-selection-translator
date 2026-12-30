@@ -1,4 +1,5 @@
-// Downloads translation models once and keeps them in Cache Storage.
+// Downloads translation models once and keeps them in Cache Storage, or in
+// what is passed in its place.
 import { MODELS, MODELS_URL } from "./models.js";
 
 export const MODEL_CACHE = "translation-models";

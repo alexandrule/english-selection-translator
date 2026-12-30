@@ -4,8 +4,9 @@ import {
 } from "./vendor/pdfjs/pdf.min.mjs";
 import { EventBus, LinkTarget, PDFLinkService, PDFViewer } from "./vendor/pdfjs/pdf_viewer.mjs";
 import {
-  FILE_ACCESS_NEEDED, SCANNED, UNSUPPORTED_ADDRESS, describeFailure, getFileName, parsePdfAddress
+  FILES_UNREACHABLE, FILE_ACCESS_NEEDED, SCANNED, UNSUPPORTED_ADDRESS, describeFailure, getFileName, parsePdfAddress
 } from "./pdf_source.js";
+import { isSafariBuild } from "./platform.js";
 import { findTextAround, findWholeWord, joinLines } from "./pdf_text.js";
 
 const VENDOR = new URL("vendor/pdfjs/", import.meta.url).href;
@@ -51,7 +52,7 @@ async function openAddress(value) {
   }
   const isLocal = url.protocol === "file:";
   if (isLocal && !await chrome.extension.isAllowedFileSchemeAccess()) {
-    showStart(FILE_ACCESS_NEEDED);
+    showStart(isSafariBuild() ? FILES_UNREACHABLE : FILE_ACCESS_NEEDED);
     return;
   }
   $("original").href = url.href;

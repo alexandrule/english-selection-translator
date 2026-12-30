@@ -58,7 +58,7 @@ export function describeFailure({ name, status } = {}, { isLocal = false, conten
     return `The site could not send the PDF (error ${status}). Try again later.`;
   }
   return "Could not download the PDF. Check your internet connection and reload this page, " +
-    "or download the PDF in Chrome and drop it here.";
+    "or download the PDF and drop it here.";
 }
 
 export const UNSUPPORTED_ADDRESS =
@@ -68,6 +68,10 @@ export const FILE_ACCESS_NEEDED =
   "Chrome does not let extensions read files on your computer by themselves. " +
   "Choose the PDF or drop it here. To skip this step next time, open chrome://extensions, " +
   "press Details on this extension and turn on “Allow access to file URLs”.";
+
+export const FILES_UNREACHABLE =
+  "Safari does not let extensions read files on your computer by themselves. " +
+  "Choose the PDF or drop it here.";
 
 export const SCANNED =
   "This PDF looks scanned: its pages are pictures, without text to select. " +

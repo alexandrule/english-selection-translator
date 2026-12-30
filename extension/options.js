@@ -1,4 +1,5 @@
 import { fillLanguageOptions } from "./language_options.js";
+import { hasNativeHost } from "./platform.js";
 import { DEFAULT_SETTINGS, EFFORT_OPTIONS, MODEL_SUGGESTIONS } from "./settings.js";
 import { createVocabularyStore } from "./vocabulary_store.js";
 
@@ -25,6 +26,11 @@ const fields = {
   codexEffort: document.querySelector("#codex-effort")
 };
 
+if (!hasNativeHost()) {
+  // Nothing to choose from.
+  provider.hidden = true;
+  document.querySelector("[for=provider]").hidden = true;
+}
 fillEffortOptions(fields.claudeEffort, EFFORT_OPTIONS.claude);
 fillEffortOptions(fields.codexEffort, EFFORT_OPTIONS.codex);
 for (const model of MODEL_SUGGESTIONS.claude) {
@@ -34,7 +40,7 @@ for (const model of MODEL_SUGGESTIONS.claude) {
 }
 
 chrome.storage.sync.get(DEFAULT_SETTINGS, (settings) => {
-  provider.value = settings.provider;
+  provider.value = hasNativeHost() ? settings.provider : "local";
   fillLanguageOptions(targetLang, settings.targetLang);
   explainSavedWords.checked = settings.explainSavedWords;
   translateSubtitles.checked = settings.translateSubtitles;

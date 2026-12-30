@@ -33,9 +33,22 @@ const MATRIX_FUNCTIONS = {
   int8_select_columns_of_b: "int8SelectColumnsOfBFallback"
 };
 
-function loadModule() {
+// What the engine needs with a model of this size, measured with the longest
+// text it is given. If it ever needs more, the memory still grows.
+function reserveMemory(modelSize) {
+  const megabytes = modelSize < 25e6 ? 448 : modelSize < 40e6 ? 528 : 624;
+  try {
+    return new WebAssembly.Memory({ initial: megabytes * 16, maximum: 32768 });
+  } catch {
+    // Not that much in one piece: start small and grow.
+    return undefined;
+  }
+}
+
+function loadModule(wasmMemory) {
   modulePromise ||= new Promise((resolve, reject) => {
     const Module = {
+      ...(wasmMemory && { wasmMemory }),
       instantiateWasm(imports, accept) {
         const matrixFunctions = Object.fromEntries(
           Object.entries(MATRIX_FUNCTIONS).map(([name, fallback]) => [
@@ -66,8 +79,8 @@ function copyToWasm(Module, buffer, alignment) {
 }
 
 const actions = {
-  async load({ files: [modelFile, shortlist, ...vocabularies] }) {
-    const Module = await loadModule();
+  async load({ files: [modelFile, shortlist, ...vocabularies], reserveMemory: reserve }) {
+    const Module = await loadModule(reserve && reserveMemory(modelFile.byteLength));
     service ||= new Module.BlockingService({ cacheSize: 0 });
     model?.delete();
     model = null;
