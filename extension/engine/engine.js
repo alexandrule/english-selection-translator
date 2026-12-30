@@ -1,7 +1,7 @@
 // The built-in translator: loads one language at a time and translates words in
 // their sentence, or whole texts piece by piece.
 import { createModelStore } from "./model_store.js";
-import { findPart, locateWord, markWord, quoteWord, readMarkedTranslation, readQuotedWord } from "./word_context.js";
+import { findPart, locateWord, lowerCapitals, markWord, quoteWord, readMarkedTranslation, readQuotedWord } from "./word_context.js";
 
 export const MAX_LOCAL_TEXT_LENGTH = 10_000;
 // Text translated at once; the popup shows each piece as it is ready.
@@ -135,11 +135,17 @@ export function createEngine({
 
         const position = locateWord(sentence, text, start);
         if (position >= 0) {
-          return translateWord({ text, sentence, position, language });
+          const calm = lowerCapitals(sentence);
+          return translateWord({
+            text: calm.slice(position, position + text.length),
+            sentence: calm,
+            position,
+            language
+          });
         }
 
         let translation = "";
-        const pieces = splitText(text);
+        const pieces = splitText(lowerCapitals(text));
         for (const [index, piece] of pieces.entries()) {
           if (signal?.aborted) {
             return null;

@@ -28,6 +28,15 @@
     let contextRequestId = null;
     // The selected page range, kept so the UI can follow it while scrolling.
     let anchorRange = null;
+    // The open shadow root the user last selected in. The document does not
+    // show what is selected inside.
+    let selectionRoot = null;
+    const page = {
+      getSelection() {
+        const inside = selectionRoot?.isConnected && selectionRoot.getSelection?.();
+        return inside && String(inside) ? inside : window.getSelection();
+      }
+    };
     let popupSide = null;
     // Page selection when the popup opened.
     let popupPageText = "";
@@ -53,7 +62,7 @@
         return;
       }
 
-      const pageText = logic.getSelectedText(window);
+      const pageText = logic.getSelectedText(page);
       if (!pageText) {
         hideUi();
         return;
@@ -130,6 +139,7 @@
       const byUser = event.type === "selectionchange"
         ? window.navigator?.userActivation?.isActive
         : event.isTrusted;
+      rememberRoot(event);
       if (byUser || isButtonVisible() || isPopupOpen()) {
         scheduleSelectionCheck();
       }
@@ -143,7 +153,15 @@
         hideUi();
         return;
       }
+      rememberRoot(event);
       scheduleSelectionCheck();
+    }
+
+    function rememberRoot(event) {
+      if (event.type !== "selectionchange" && !eventTargetsUi(event)) {
+        const root = event.composedPath?.()[0]?.getRootNode?.();
+        selectionRoot = root?.host ? root : null;
+      }
     }
 
     function handleDocumentMouseDown(event) {
@@ -155,7 +173,7 @@
     function handleRuntimeMessage(message, _sender, sendResponse) {
       if (message?.type === "SHOW_TRANSLATION_LOADING") {
         // In a PDF, Chrome's text still has the hyphens of the line ends.
-        selectedText = (logic.readsPdf && logic.getSelectedText(window)) ||
+        selectedText = (logic.readsPdf && logic.getSelectedText(page)) ||
           logic.normalizeSelectedText(message.originalText || selectedText);
         closePort();
         startPendingRequest();
@@ -209,7 +227,7 @@
     }
 
     function getSelectionRange() {
-      const selection = window.getSelection();
+      const selection = page.getSelection();
       if (!selection || selection.rangeCount === 0) {
         return null;
       }
@@ -236,6 +254,9 @@
 
     function showButton() {
       ensureButton();
+      if (elements.button.hidden || !host.isConnected) {
+        attachHost();
+      }
       elements.button.hidden = false;
       placeButton();
     }
@@ -560,9 +581,10 @@
     }
 
     function openPopup() {
+      attachHost();
       setTextLocked(true);
       anchorRange = getSelectionRange() || (isButtonVisible() ? anchorRange : null);
-      popupPageText = logic.getSelectedText(window);
+      popupPageText = logic.getSelectedText(page);
       const { sentence, start } = logic.canSaveWord?.(popupPageText)
         ? readSentence()
         : { sentence: "", start: 0 };
@@ -588,6 +610,7 @@
 
     function resetSaveButton(disabled) {
       saveSerial += 1;
+      elements.copyButton.textContent = "Copy";
       elements.saveButton.hidden = !logic.canSaveWord?.(selectedText);
       // Another form of the word may still deserve its own card: "left" and "leave".
       elements.saveNewButton.hidden = !savedWord || savedWord.exact !== false;
@@ -712,9 +735,41 @@
         return;
       }
       if (action === "copy" && !actionButton.disabled) {
-        const text = elements.result.textContent;
-        window.navigator?.clipboard?.writeText(text);
+        copyTranslation();
       }
+    }
+
+    async function copyTranslation() {
+      const text = elements.result.textContent;
+      const serial = saveSerial;
+      let copied = true;
+      try {
+        await window.navigator.clipboard.writeText(text);
+      } catch {
+        // Not available on pages without https and in many frames.
+        copied = copyWithEvent(text);
+      }
+      if (serial === saveSerial) {
+        elements.copyButton.textContent = copied ? "Copied" : "Could not copy";
+      }
+    }
+
+    function copyWithEvent(text) {
+      let copied = false;
+      const fill = (event) => {
+        // The page must not see what is copied.
+        event.stopImmediatePropagation();
+        event.preventDefault();
+        event.clipboardData.setData("text/plain", text);
+        copied = true;
+      };
+      window.addEventListener("copy", fill, true);
+      try {
+        document.execCommand("copy");
+      } finally {
+        window.removeEventListener("copy", fill, true);
+      }
+      return copied;
     }
 
     function ensureRoot() {
@@ -724,12 +779,16 @@
 
       host = document.createElement("div");
       host.id = "selection-translator-root";
-      host.style.all = "initial";
-      host.style.position = "fixed";
-      host.style.inset = "0";
-      host.style.zIndex = "2147483647";
-      host.style.pointerEvents = "none";
-      document.documentElement.append(host);
+      // Important, so that no style of the page can hide or move it.
+      host.style.cssText = Object.entries({
+        all: "initial",
+        display: "block",
+        position: "fixed",
+        inset: "0",
+        "z-index": "2147483647",
+        "pointer-events": "none"
+      }).map(([name, value]) => `${name}: ${value} !important;`).join(" ");
+      host.popover = "manual";
 
       // Closed: the page must not reach the buttons or read the translation.
       shadow = host.attachShadow({ mode: "closed" });
@@ -737,6 +796,34 @@
       style.textContent = styles();
       shadow.append(style);
       return shadow;
+    }
+
+    // Puts the UI above everything else on the page: in the browser's top layer,
+    // like full-screen videos and dialogs. The page may have removed it.
+    function attachHost() {
+      const parent = findDialog() || document.documentElement;
+      if (host.parentNode !== parent || !host.isConnected) {
+        parent.append(host);
+      }
+      try {
+        // Again each time, because the last one shown is on top.
+        host.hidePopover();
+        host.showPopover();
+      } catch {
+        // Then it is a normal part of the page with the highest z-index.
+      }
+    }
+
+    // Everything outside an open modal dialog ignores clicks.
+    function findDialog() {
+      let node = page.getSelection()?.anchorNode;
+      while (node) {
+        if (node.nodeName === "DIALOG" && node.matches(":modal")) {
+          return node;
+        }
+        node = node.parentNode || node.host;
+      }
+      return null;
     }
 
     function ensureButton() {
@@ -747,6 +834,7 @@
       const rootNode = ensureRoot();
       const button = document.createElement("button");
       button.type = "button";
+      button.hidden = true;
       button.className = "selection-translator-button";
       button.addEventListener("mousedown", (event) => event.preventDefault());
       button.addEventListener("click", translateSelection);
@@ -947,6 +1035,11 @@
 
   function styles() {
     return `
+      /* Pages style the backdrop of their own dialogs. */
+      :host::backdrop {
+        display: none !important;
+      }
+
       *, *::before, *::after {
         box-sizing: border-box;
         font-family: inherit;

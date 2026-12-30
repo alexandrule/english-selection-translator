@@ -6,6 +6,22 @@ const EDGE_PUNCTUATION = /^[\s\p{P}]+|[\s\p{P}]+$/gu;
 // Longer sentences are mostly page text without punctuation, such as menus.
 export const MAX_SENTENCE_LENGTH = 600;
 
+// The engine garbles text in capitals, so headlines and warnings are translated
+// in normal letters. A single word stays, because it can be a name like "NASA".
+// Keeps the length, so positions in the text stay right.
+export function lowerCapitals(text) {
+  return text.replace(/[^.!?]+/g, (sentence) => {
+    const isShouted = !/\p{Ll}/u.test(sentence) && sentence.match(/\p{Lu}{4,}/gu)?.length > 1;
+    if (!isShouted) {
+      return sentence;
+    }
+    const lowered = sentence.toLowerCase()
+      .replace(/\p{L}/u, (letter) => letter.toUpperCase())
+      .replace(/\bi\b/g, "I");
+    return lowered.length === sentence.length ? lowered : sentence;
+  });
+}
+
 // Where the selected word is in the sentence, or -1.
 export function locateWord(sentence, word, start) {
   if (!word || !sentence || sentence.length > MAX_SENTENCE_LENGTH || sentence === word) {

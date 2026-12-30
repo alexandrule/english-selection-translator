@@ -4,8 +4,12 @@
   // Text read on each side of the selection when looking for its sentence.
   const SENTENCE_REACH = 300;
 
+  // Marks where a word may break. Nobody sees them, and they garble the
+  // translation.
+  const INVISIBLE = /[\u00ad\u200b\u2060\ufeff]/g;
+
   function normalizeSelectedText(value) {
-    return String(value || "").replace(/\s+/g, " ").trim();
+    return collapseSpaces(String(value || "")).trim();
   }
 
   function buildTranslateMessage(selectionText) {
@@ -119,7 +123,7 @@
   }
 
   function collapseSpaces(value) {
-    return value.replace(/\s+/g, " ");
+    return value.replace(INVISIBLE, "").replace(/\s+/g, " ");
   }
 
   root.SelectionTranslatorContentLogic = {

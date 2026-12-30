@@ -43,13 +43,19 @@
     }
   });
 
-  document.addEventListener("mouseup", ui.handleSelectionEvent);
-  document.addEventListener("keyup", ui.handleKeyUp);
-  document.addEventListener("selectionchange", ui.handleSelectionEvent);
-  document.addEventListener("mousedown", ui.handleDocumentMouseDown);
-  // Capture also sees scrolling inside nested containers.
-  document.addEventListener("scroll", ui.handleScroll, { capture: true, passive: true });
-  window.addEventListener("resize", ui.handleResize);
+  function listen() {
+    document.addEventListener("mouseup", ui.handleSelectionEvent);
+    document.addEventListener("keyup", ui.handleKeyUp);
+    document.addEventListener("selectionchange", ui.handleSelectionEvent);
+    document.addEventListener("mousedown", ui.handleDocumentMouseDown);
+    // Capture also sees scrolling inside nested containers.
+    document.addEventListener("scroll", ui.handleScroll, { capture: true, passive: true });
+    window.addEventListener("resize", ui.handleResize);
+  }
+  listen();
+  // A page that fills an empty frame with document.write() replaces the whole
+  // document and drops all listeners. Adding the same listener twice does nothing.
+  new MutationObserver(listen).observe(document, { childList: true });
   chrome.runtime.onMessage.addListener(ui.handleRuntimeMessage);
 
   // Chrome shows a PDF inside a page that runs this script, but gives it no
