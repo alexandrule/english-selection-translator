@@ -54,11 +54,14 @@
     // True after a mousedown in the popup: the document selection may now be
     // inside the popup and says nothing about the page.
     let selectingInPopup = false;
+    // The word of a video caption the popup is open for. The page selection
+    // plays no part then.
+    let captionWord = null;
     let scrollFrame = null;
     const offsets = new Map();
 
     function updateSelectionUi() {
-      if (selectingInPopup) {
+      if (selectingInPopup || captionWord) {
         return;
       }
 
@@ -254,8 +257,8 @@
 
     function showButton() {
       ensureButton();
-      if (elements.button.hidden || !host.isConnected) {
-        attachHost();
+      if (elements.button.hidden || !host.isConnected || host.parentNode !== findParent()) {
+        raiseHost();
       }
       elements.button.hidden = false;
       placeButton();
@@ -297,7 +300,9 @@
       // Keep the current side while it fits, so streamed text does not make
       // the popup jump back and forth.
       if (!popupSide || !fits[popupSide]) {
-        popupSide = fits.below ? "below" : fits.above ? "above" : popupSide || "below";
+        // Video captions are mostly near the bottom, above the player's controls.
+        const sides = captionWord ? ["above", "below"] : ["below", "above"];
+        popupSide = sides.find((side) => fits[side]) || popupSide || "below";
       }
 
       const anchorVisible = anchor.bottom >= 0 && anchor.top <= viewport.height;
@@ -371,13 +376,27 @@
         return;
       }
 
-      const preparedForClick = takePreparedPort();
+      startTranslation(takePreparedPort());
+    }
+
+    // Opens the popup for a word of a video caption, which the user clicked.
+    // `anchor` gives its place, as a range does. `onClose` runs once the popup
+    // closes, not when it moves on to another word.
+    function showWord(word) {
+      captionWord = null;
+      hideUi();
+      captionWord = word;
+      selectedText = word.text;
+      startTranslation();
+    }
+
+    function startTranslation(prepared = null) {
       const requestId = startPendingRequest();
       contextRequestId = null;
       showPopup("Translating...", false, { loading: true });
 
       if (typeof chrome.runtime.connect === "function") {
-        streamTranslation(requestId, preparedForClick);
+        streamTranslation(requestId, prepared);
         return;
       }
 
@@ -581,18 +600,22 @@
     }
 
     function openPopup() {
-      attachHost();
       setTextLocked(true);
-      anchorRange = getSelectionRange() || (isButtonVisible() ? anchorRange : null);
-      popupPageText = logic.getSelectedText(page);
-      const { sentence, start } = logic.canSaveWord?.(popupPageText)
-        ? readSentence()
-        : { sentence: "", start: 0 };
+      if (captionWord) {
+        anchorRange = captionWord.anchor;
+        popupPageText = "";
+      } else {
+        anchorRange = getSelectionRange() || (isButtonVisible() ? anchorRange : null);
+        popupPageText = logic.getSelectedText(page);
+      }
+      const { sentence, start } = captionWord ||
+        (logic.canSaveWord?.(popupPageText) ? readSentence() : { sentence: "", start: 0 });
       popupSentence = sentence;
       popupSentenceStart = start;
       popupSide = null;
       offsets.delete(elements.popup);
       elements.popup.hidden = false;
+      raiseHost();
       if (elements.button) {
         elements.button.hidden = true;
       }
@@ -789,19 +812,31 @@
         "pointer-events": "none"
       }).map(([name, value]) => `${name}: ${value} !important;`).join(" ");
       host.popover = "manual";
+      for (const type of [
+        "pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend",
+        "click", "dblclick", "wheel", "keydown"
+      ]) {
+        host.addEventListener(type, keepFromPlayer, { passive: true });
+      }
 
       // Closed: the page must not reach the buttons or read the translation.
       shadow = host.attachShadow({ mode: "closed" });
       const style = document.createElement("style");
       style.textContent = styles();
       shadow.append(style);
+      raiseHost();
       return shadow;
     }
 
     // Puts the UI above everything else on the page: in the browser's top layer,
-    // like full-screen videos and dialogs. The page may have removed it.
-    function attachHost() {
-      const parent = findDialog() || document.documentElement;
+    // like dialogs and full-screen videos. There, only what is inside a modal
+    // dialog or the full-screen element reacts to the mouse, so the UI moves in.
+    // The page may also have removed it.
+    function raiseHost() {
+      if (!host) {
+        return;
+      }
+      const parent = findParent();
       if (host.parentNode !== parent || !host.isConnected) {
         parent.append(host);
       }
@@ -812,11 +847,25 @@
       } catch {
         // Then it is a normal part of the page with the highest z-index.
       }
+      closeDialog();
+      if (isFullScreenAlone() && isPopupOpen()) {
+        elements.dialog.showModal();
+      }
     }
 
-    // Everything outside an open modal dialog ignores clicks.
+    function findParent() {
+      const full = isFullScreenAlone() ? null : document.fullscreenElement;
+      return findDialog() || full || document.documentElement;
+    }
+
+    // A full-screen video or frame cannot hold the UI.
+    function isFullScreenAlone() {
+      return /^(VIDEO|IFRAME)$/.test(document.fullscreenElement?.nodeName);
+    }
+
+    // The modal dialog that holds the selected text or the video.
     function findDialog() {
-      let node = page.getSelection()?.anchorNode;
+      let node = captionWord ? captionWord.video : page.getSelection()?.anchorNode;
       while (node) {
         if (node.nodeName === "DIALOG" && node.matches(":modal")) {
           return node;
@@ -824,6 +873,19 @@
         node = node.parentNode || node.host;
       }
       return null;
+    }
+
+    function closeDialog() {
+      if (elements.dialog?.open) {
+        elements.dialog.close();
+      }
+    }
+
+    // Inside a player or dialog, its handlers would take these as their own.
+    function keepFromPlayer(event) {
+      if (host.parentNode !== document.documentElement) {
+        event.stopPropagation();
+      }
     }
 
     function ensureButton() {
@@ -937,8 +999,12 @@
         selectingInPopup = true;
       });
       popup.addEventListener("click", handlePopupClick, true);
-      rootNode.append(popup);
+      // Always shown as it is; opened as a dialog only in raiseHost.
+      const dialog = document.createElement("dialog");
+      dialog.append(popup);
+      rootNode.append(dialog);
 
+      elements.dialog = dialog;
       elements.popup = popup;
       elements.original = original;
       elements.savedNote = savedNote;
@@ -965,6 +1031,17 @@
     function eventTargetsUi(event) {
       const path = event.composedPath?.() || [];
       return path.includes(host) || event.target === host;
+    }
+
+    function isHost(element) {
+      return Boolean(host) && element === host;
+    }
+
+    // Whether the button or the popup is there.
+    function coversPoint(x, y) {
+      return Boolean(shadow?.elementFromPoint(x, y)?.closest(
+        ".selection-translator-button, .selection-translator-popup"
+      ));
     }
 
     function startPendingRequest() {
@@ -1014,10 +1091,17 @@
       if (elements.popup) {
         elements.popup.hidden = true;
       }
+      closeDialog();
+      const closedWord = captionWord;
+      captionWord = null;
+      closedWord?.onClose();
     }
 
     return {
+      coversPoint,
       elements,
+      getRoot: ensureRoot,
+      handleFullscreenChange: raiseHost,
       handleDocumentMouseDown,
       handleKeyUp,
       handleResize,
@@ -1026,20 +1110,17 @@
       handleSelectionEvent,
       hidePopup,
       hideUi,
+      isHost,
       scheduleSelectionCheck,
       setTargetLanguage,
       showPopup,
+      showWord,
       updateSelectionUi
     };
   }
 
   function styles() {
     return `
-      /* Pages style the backdrop of their own dialogs. */
-      :host::backdrop {
-        display: none !important;
-      }
-
       *, *::before, *::after {
         box-sizing: border-box;
         font-family: inherit;
@@ -1092,6 +1173,28 @@
         pointer-events: auto;
         box-shadow: 0 18px 44px rgba(15, 23, 42, 0.24);
         z-index: 2147483647;
+      }
+
+      dialog {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 2147483647;
+        width: 100%;
+        max-width: none;
+        height: 100%;
+        max-height: none;
+        margin: 0;
+        border: 0;
+        padding: 0;
+        background: none;
+        outline: none;
+        overflow: visible;
+        pointer-events: none;
+      }
+
+      dialog::backdrop {
+        display: none;
       }
 
       .selection-translator-popup[hidden] {

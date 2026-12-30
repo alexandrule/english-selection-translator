@@ -11,7 +11,8 @@ export const MAX_SENTENCE_LENGTH = 600;
 // Keeps the length, so positions in the text stay right.
 export function lowerCapitals(text) {
   return text.replace(/[^.!?]+/g, (sentence) => {
-    const isShouted = !/\p{Ll}/u.test(sentence) && sentence.match(/\p{Lu}{4,}/gu)?.length > 1;
+    const countWords = (letters) => sentence.match(new RegExp(`\\p{Lu}{${letters},}`, "gu"))?.length || 0;
+    const isShouted = !/\p{Ll}/u.test(sentence) && (countWords(4) > 1 || countWords(2) > 2);
     if (!isShouted) {
       return sentence;
     }

@@ -676,6 +676,125 @@ test("selecting shows the button while the user is still dragging", async () => 
   assert.equal(ui.elements.button.hidden, false);
 });
 
+test("a word of a video caption opens the popup with its sentence", async () => {
+  const { ui, window, chrome } = await createPlacedUi();
+  const { showWord, elements } = ui;
+  const closed = [];
+  const requests = [];
+  chrome.runtime.sendMessage = (message) => requests.push(message);
+  const word = (text, start) => ({
+    text,
+    sentence: "She walked along the bank.",
+    start,
+    anchor: { getBoundingClientRect: () => fakeRect(100, 400, 60, 40) },
+    onClose: () => closed.push(text)
+  });
+  // Whatever the page has selected plays no part.
+  window.text = "";
+
+  showWord(word("bank", 21));
+  assert.equal(elements.original.textContent, "bank");
+  assert.equal(px(elements.popup.style.top), 400 - 8 - 200);
+  const request = requests.find(({ type }) => type === "TRANSLATE_SELECTION");
+  assert.deepEqual([request.text, request.sentence, request.start], ["bank", "She walked along the bank.", 21]);
+  ui.updateSelectionUi();
+  assert.equal(elements.popup.hidden, false);
+
+  showWord(word("along", 11));
+  assert.equal(elements.original.textContent, "along");
+  assert.deepEqual(closed, []);
+
+  ui.handleKeyUp({ ...createFakeEvent("keyup", new FakeElement("p")), key: "Escape" });
+  assert.equal(elements.popup.hidden, true);
+  assert.deepEqual(closed, ["along"]);
+  ui.hidePopup();
+  assert.deepEqual(closed, ["along"]);
+});
+
+test("the popup moves into a full-screen player and back", async () => {
+  const { ui, document } = await createPlacedUi();
+  const calls = [];
+  const player = new FakeElement("div");
+  ui.updateSelectionUi();
+  ui.showPopup("câștiguri");
+  const [host] = document.documentElement.children;
+  host.showPopover = () => calls.push("popover");
+  ui.elements.dialog.showModal = () => calls.push("dialog");
+
+  document.fullscreenElement = player;
+  ui.handleFullscreenChange();
+  assert.equal(host.parentNode, player);
+  assert.deepEqual(calls, ["popover"]);
+
+  // A full-screen video cannot hold the popup.
+  document.fullscreenElement = Object.assign(new FakeElement("video"), { nodeName: "VIDEO" });
+  ui.handleFullscreenChange();
+  assert.equal(host.parentNode, document.documentElement);
+  assert.deepEqual(calls, ["popover", "popover", "dialog"]);
+
+  document.fullscreenElement = null;
+  ui.handleFullscreenChange();
+  assert.equal(host.parentNode, document.documentElement);
+});
+
+test("the button comes back after the page removed it", async () => {
+  const { ui, document } = await createPlacedUi();
+  ui.updateSelectionUi();
+  const [host] = document.documentElement.children;
+  const shown = host.shownPopovers;
+  host.remove();
+  ui.updateSelectionUi();
+  assert.equal(host.parentNode, document.documentElement);
+  assert.ok(host.shownPopovers > shown);
+});
+
+test("the button moves into the modal dialog that holds the selection", async () => {
+  const { ui, window, document } = await createPlacedUi();
+  // Still visible from an earlier selection when the dialog opens.
+  ui.updateSelectionUi();
+  const dialog = Object.assign(new FakeElement("dialog"), { nodeName: "DIALOG", matches: () => true });
+  document.documentElement.append(dialog);
+  const getSelection = window.getSelection;
+  window.getSelection = () => ({ ...getSelection(), anchorNode: { parentNode: dialog } });
+  ui.updateSelectionUi();
+  assert.equal(dialog.children[0].id, "selection-translator-root");
+});
+
+test("copy works without the clipboard interface and hides the text from the page", async () => {
+  const { ui, window, document } = await createPlacedUi();
+  const copied = [];
+  let listener;
+  let stopped = false;
+  window.navigator = {};
+  window.addEventListener = (_type, handler) => { listener = handler; };
+  window.removeEventListener = () => { listener = null; };
+  document.execCommand = () => listener?.({
+    preventDefault() {},
+    stopImmediatePropagation: () => { stopped = true; },
+    clipboardData: { setData: (type, text) => copied.push([type, text]) }
+  });
+  ui.updateSelectionUi();
+  ui.showPopup("câștiguri");
+  const press = async () => {
+    ui.elements.copyButton.dispatchEvent(createFakeEvent("click", ui.elements.copyButton));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  await press();
+  assert.deepEqual(copied, [["text/plain", "câștiguri"]]);
+  assert.equal(stopped, true);
+  assert.equal(ui.elements.copyButton.textContent, "Copied");
+
+  document.execCommand = () => false;
+  await press();
+  assert.equal(ui.elements.copyButton.textContent, "Could not copy");
+});
+
+test("invisible break marks are left out of selected text", async () => {
+  const { SelectionTranslatorContentLogic: logic } = await loadUi();
+  assert.equal(logic.normalizeSelectedText(" gov\u00adern\u200bment  office "), "government office");
+  assert.equal(logic.locateSentence("The gov\u00aderned ", "bank", " fell.").sentence, "The governed bank fell.");
+});
+
 function clickSave(ui) {
   ui.elements.saveButton.dispatchEvent(createFakeEvent("click", ui.elements.saveButton));
 }
@@ -717,7 +836,7 @@ async function createPlacedUi() {
     logic: SelectionTranslatorContentLogic,
     translateTimeoutMs: 200
   });
-  return { ui, window, chrome, logic: SelectionTranslatorContentLogic };
+  return { ui, window, document, chrome, logic: SelectionTranslatorContentLogic };
 }
 
 function fakeRect(left, top, width, height) {
@@ -871,10 +990,26 @@ class FakeElement {
   append(...children) {
     for (const child of children) {
       if (typeof child !== "string") {
+        child.remove();
         child.parentNode = this;
       }
       this.children.push(child);
     }
+  }
+
+  remove() {
+    this.parentNode?.children.splice(this.parentNode.children.indexOf(this), 1);
+    this.parentNode = null;
+  }
+
+  get isConnected() {
+    return this.tagName === "HTML" || Boolean(this.parentNode?.isConnected);
+  }
+
+  hidePopover() {}
+
+  showPopover() {
+    this.shownPopovers = (this.shownPopovers || 0) + 1;
   }
 
   attachShadow({ mode }) {

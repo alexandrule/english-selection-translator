@@ -11,6 +11,7 @@ import { createModelStore } from "../extension/engine/model_store.js";
 import {
   findPart,
   locateWord,
+  lowerCapitals,
   markWord,
   readMarkedTranslation,
   readQuotedWord
@@ -113,6 +114,18 @@ test("the selected word is found where it was selected", () => {
   assert.equal(locateWord(sentence, "shore", 0), -1);
   assert.equal(locateWord("bank", "bank", 0), -1);
   assert.equal(locateWord(`${"long ".repeat(200)}bank`, "bank", 0), -1);
+});
+
+test("text in capitals is translated in normal letters", async () => {
+  assert.equal(lowerCapitals("WARNING: DO NOT ENTER. I AM NOT SURE. Stay calm."),
+    "Warning: do not enter. I am not sure. Stay calm.");
+  assert.equal(lowerCapitals("NASA"), "NASA");
+  assert.equal(lowerCapitals("The NASA and ESA teams met."), "The NASA and ESA teams met.");
+
+  const { calls, createWorker } = createFakeWorker(() => "Nu <b>intrați</b>.");
+  const engine = createEngine({ store: createFakeStore(), createWorker });
+  await engine.translate({ text: "ENTER", sentence: "PLEASE DO NOT ENTER.", start: 14, language: "ro" });
+  assert.deepEqual(calls.at(-1), ["translate", "Please do not <b>enter</b>."]);
 });
 
 test("a word counts only when it is not part of another one", () => {

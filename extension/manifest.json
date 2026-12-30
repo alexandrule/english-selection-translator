@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "English Selection Translator",
   "short_name": "Selection Translator",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Select English text on any page to translate it into your language. Works offline, without an account.",
   "permissions": [
     "alarms",
@@ -24,6 +24,7 @@
       "js": [
         "content_logic.js",
         "content_ui.js",
+        "content_video.js",
         "content_script.js"
       ],
       "css": [

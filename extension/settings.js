@@ -9,6 +9,8 @@ export const DEFAULT_SETTINGS = {
   claudeEffort: "low",
   codexModel: "",
   codexEffort: "low",
+  // Words in the subtitles of videos can be clicked.
+  translateSubtitles: true,
   // Ask the provider about each saved word in the background.
   explainSavedWords: true
 };

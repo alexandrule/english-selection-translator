@@ -32,14 +32,26 @@
     logic
   });
 
-  chrome.storage?.sync.get({ targetLang: "ro" }, (settings) => {
+  const videoCaptions = globalThis.SelectionTranslatorVideo?.createVideoCaptions({
+    document,
+    window,
+    chrome,
+    logic,
+    ui
+  });
+
+  chrome.storage?.sync.get({ targetLang: "ro", translateSubtitles: true }, (settings) => {
     if (!chrome.runtime.lastError) {
       ui.setTargetLanguage(settings.targetLang);
+      videoCaptions?.setEnabled(settings.translateSubtitles);
     }
   });
   chrome.storage?.onChanged.addListener((changes, area) => {
     if (area === "sync" && changes.targetLang) {
       ui.setTargetLanguage(changes.targetLang.newValue);
+    }
+    if (area === "sync" && changes.translateSubtitles) {
+      videoCaptions?.setEnabled(changes.translateSubtitles.newValue !== false);
     }
   });
 
@@ -50,6 +62,7 @@
     document.addEventListener("mousedown", ui.handleDocumentMouseDown);
     // Capture also sees scrolling inside nested containers.
     document.addEventListener("scroll", ui.handleScroll, { capture: true, passive: true });
+    document.addEventListener("fullscreenchange", ui.handleFullscreenChange);
     window.addEventListener("resize", ui.handleResize);
   }
   listen();
